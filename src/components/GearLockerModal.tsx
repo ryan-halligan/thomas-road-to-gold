@@ -27,7 +27,7 @@ export function GearLockerModal({
   });
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 backdrop-blur-sm p-3 sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 backdrop-blur-sm px-3 sm:px-5 safe-top safe-bottom"
       onClick={onClose}
     >
       <div

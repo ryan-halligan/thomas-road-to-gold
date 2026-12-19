@@ -28,7 +28,7 @@ export function LegacyShopModal({
   const unlockedAchs = Array.isArray(meta.unlockedAchievements) ? meta.unlockedAchievements : [];
 
   useEffect(() => {
-    dialogRef.current?.focus();
+    dialogRef.current?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -41,7 +41,7 @@ export function LegacyShopModal({
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-5">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm px-3 sm:px-5 safe-top safe-bottom">
       <div
         ref={dialogRef}
         tabIndex={-1}

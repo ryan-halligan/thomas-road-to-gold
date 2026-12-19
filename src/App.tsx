@@ -20,7 +20,7 @@ import { TOP_25_COLLEGES, getCollegeById, isCollegeOffered } from './data/colleg
 import { getCurrentFamilyRank } from './data/familyLegacy';
 import type { GearId } from './data/gear';
 import { buildCareerNewspaper } from './data/headlines';
-import { swimAudio } from './engine/audio';
+import { MUSIC_TRACKS, swimAudio, type MusicTrackId } from './engine/audio';
 import {
   PLAYABLE_EVENTS,
   type PlayableEventId,
@@ -108,6 +108,7 @@ export function App() {
   );
   const [meta, setMeta] = useState<MetaProgress>(() => loadMetaProgress());
   const [muted, setMuted] = useState<boolean>(() => swimAudio.isMuted());
+  const [musicTrack, setMusicTrack] = useState<MusicTrackId>(() => swimAudio.getMusicTrack());
 
   // Modals & Intro
   const [showIntro, setShowIntro] = useState(false);
@@ -116,6 +117,7 @@ export function App() {
   const [showStatsModal, setShowStatsModal] = useState(false);
   const [showGearModal, setShowGearModal] = useState(false);
   const [showLegacyShop, setShowLegacyShop] = useState(false);
+  const [showMusicModal, setShowMusicModal] = useState(false);
   const [showNewCareerConfirm, setShowNewCareerConfirm] = useState(false);
   const [showAbandonRaceConfirm, setShowAbandonRaceConfirm] = useState(false);
   const [showWalkout, setShowWalkout] = useState(false);
@@ -167,6 +169,7 @@ export function App() {
     showStatsModal ||
     showFamilyModal ||
     showLegacyShop ||
+    showMusicModal ||
     showNewCareerConfirm ||
     showAbandonRaceConfirm;
 
@@ -235,6 +238,7 @@ export function App() {
       else if (showStatsModal) setShowStatsModal(false);
       else if (showFamilyModal) setShowFamilyModal(false);
       else if (showLegacyShop) setShowLegacyShop(false);
+      else if (showMusicModal) setShowMusicModal(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -246,15 +250,23 @@ export function App() {
     showStatsModal,
     showFamilyModal,
     showLegacyShop,
+    showMusicModal,
   ]);
 
-  // Default focus to safe choice inside confirmation dialogs (B06/B07/B23)
+  // Reset any iOS visual viewport scroll drift on screen/mode transitions
   useEffect(() => {
-    if (showNewCareerConfirm) keepPlayingBtnRef.current?.focus();
+    if (typeof window !== 'undefined') {
+      window.scrollTo(0, 0);
+    }
+  }, [mode, career?.screen]);
+
+  // Default focus to safe choice inside confirmation dialogs (B06/B07/B23 — preventScroll avoids iOS shift!)
+  useEffect(() => {
+    if (showNewCareerConfirm) keepPlayingBtnRef.current?.focus({ preventScroll: true });
   }, [showNewCareerConfirm]);
 
   useEffect(() => {
-    if (showAbandonRaceConfirm) resumeRaceBtnRef.current?.focus();
+    if (showAbandonRaceConfirm) resumeRaceBtnRef.current?.focus({ preventScroll: true });
   }, [showAbandonRaceConfirm]);
 
   // Record finished run into MetaProgress idempotently (B03/B19/B30)
@@ -740,6 +752,33 @@ export function App() {
     setMeta((prev) => unlockLegacyPerk(prev, perkId));
   }, []);
 
+  const handleSelectMusicTrack = useCallback((track: MusicTrackId) => {
+    swimAudio.unlock();
+    if (track !== 'off' && swimAudio.isMuted()) {
+      swimAudio.setMuted(false);
+      setMuted(false);
+    }
+    swimAudio.setMusicTrack(track);
+    setMusicTrack(track);
+    swimAudio.playClick();
+  }, []);
+
+  const MusicButton = (
+    <button
+      type="button"
+      onClick={() => {
+        swimAudio.unlock();
+        swimAudio.playClick();
+        setShowMusicModal(true);
+      }}
+      aria-label="Choose Music Track"
+      className="touch-btn min-h-[36px] min-w-[36px] sm:min-h-[40px] sm:min-w-[40px] rounded-lg bg-black/40 border border-white/20 flex items-center justify-center text-sm cursor-pointer shrink-0"
+      title="Choose Music Track"
+    >
+      🎵
+    </button>
+  );
+
   const MuteButton = (
     <button
       type="button"
@@ -751,6 +790,90 @@ export function App() {
       {muted ? '🔇' : '🔊'}
     </button>
   );
+
+  const MusicPickerModal = showMusicModal ? (
+    <div
+      className="fixed inset-0 z-[65] flex items-center justify-center bg-black/82 backdrop-blur-sm px-4 safe-top safe-bottom"
+      onClick={() => setShowMusicModal(false)}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Soundtrack & Audio"
+        className="w-full max-w-sm max-h-full overflow-y-auto rounded-2xl border-2 p-4 shadow-2xl space-y-3"
+        style={{ backgroundColor: theme.bgDark, borderColor: theme.accent }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <div
+              className="text-[10px] font-black uppercase tracking-[0.22em]"
+              style={{ color: theme.accent }}
+            >
+              Pool Deck Jukebox
+            </div>
+            <h3 className="text-lg font-black text-white">Soundtrack &amp; Audio</h3>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowMusicModal(false)}
+            className="touch-btn px-2.5 py-1 rounded-lg bg-white/10 text-xs font-black text-white/85 cursor-pointer"
+          >
+            Done
+          </button>
+        </div>
+
+        <div className="space-y-1.5">
+          {MUSIC_TRACKS.map((t) => {
+            const active = musicTrack === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => handleSelectMusicTrack(t.id)}
+                className="touch-btn w-full rounded-xl border-2 p-2.5 flex items-center justify-between gap-2.5 text-left cursor-pointer active:scale-[0.98] transition-transform"
+                style={
+                  active
+                    ? {
+                        backgroundColor: `${theme.primary}66`,
+                        borderColor: theme.accent,
+                      }
+                    : {
+                        backgroundColor: theme.surface,
+                        borderColor: 'rgba(255,255,255,0.14)',
+                      }
+                }
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="text-xl shrink-0">{t.icon}</span>
+                  <div className="min-w-0">
+                    <div className="text-sm font-black text-white truncate">{t.name}</div>
+                    <div className="text-[10px] font-semibold text-white/65 truncate">{t.vibe}</div>
+                  </div>
+                </div>
+                {active && (
+                  <span
+                    className="shrink-0 px-2 py-0.5 rounded-full text-[9px] font-black uppercase"
+                    style={{ backgroundColor: theme.accent, color: theme.accentText }}
+                  >
+                    Active
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          onClick={handleToggleMute}
+          className="touch-btn w-full py-2.5 rounded-xl border border-white/20 bg-black/45 text-xs font-black uppercase tracking-wider text-white cursor-pointer"
+        >
+          {muted ? '🔇 All Sound Muted — Tap to Unmute' : '🔊 All Sound On — Tap to Mute Everything'}
+        </button>
+      </div>
+    </div>
+  ) : null;
 
   // ===================== INTRO STORYBOARD =====================
   if (showIntro) {
@@ -818,6 +941,7 @@ export function App() {
             >
               Origin Story
             </button>
+            {MusicButton}
             {MuteButton}
           </div>
         </div>
@@ -979,6 +1103,7 @@ export function App() {
             onClose={() => setShowLegacyShop(false)}
           />
         )}
+        {MusicPickerModal}
       </div>
     );
   }
@@ -1024,6 +1149,7 @@ export function App() {
               </div>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
+              {MusicButton}
               {MuteButton}
               <button
                 type="button"
@@ -1127,6 +1253,7 @@ export function App() {
             }}
           />
         )}
+        {MusicPickerModal}
       </div>
     );
   }
@@ -1275,6 +1402,7 @@ export function App() {
                 >
                   Fam<span className="hidden sm:inline ml-1">#{familyRank}</span>
                 </button>
+                {MusicButton}
               </>
             )}
             {MuteButton}
@@ -1978,6 +2106,7 @@ export function App() {
           onClose={() => setShowLegacyShop(false)}
         />
       )}
+      {MusicPickerModal}
 
       {/* V9: Christmas Morning Ending — First Olympic Gold Keepsake Modal */}
       {showChristmasEnding && career.outcome === 'olympic-gold' && (

@@ -1,39 +1,153 @@
 const MUTE_KEY = 'thomas_rtg_muted_v1';
+const TRACK_KEY = 'thomas_rtg_music_track_v1';
 
-// Upbeat heroic Olympic Theme (124 BPM, bright C/F Major — Mario & Sonic London 2012 menu vibes)
-const BGM_STEP_SEC = 60 / 124 / 2; // eighth-note step (~0.242s)
-const BGM_CHORDS: number[][] = [
-  [349.23, 440.0, 523.25], // Fmaj
-  [392.0, 493.88, 587.33], // G
-  [329.63, 392.0, 493.88], // Em
-  [220.0, 329.63, 440.0],  // Am
-  [293.66, 349.23, 440.0], // Dm
-  [392.0, 493.88, 587.33], // G
-  [261.63, 329.63, 392.0], // C
-  [261.63, 329.63, 466.16], // C7 lift
+export type MusicTrackId = 'olympic' | 'arcade' | 'lofi' | 'hype' | 'off';
+
+export interface MusicTrackMeta {
+  id: MusicTrackId;
+  icon: string;
+  name: string;
+  vibe: string;
+}
+
+export const MUSIC_TRACKS: MusicTrackMeta[] = [
+  { id: 'olympic', icon: '🏅', name: 'Olympic Fanfare', vibe: 'Upbeat London 2012 anthem' },
+  { id: 'arcade', icon: '🕹️', name: '8-Bit Sprint', vibe: 'Fast retro arcade chiptune' },
+  { id: 'lofi', icon: '🌊', name: 'Pool Deck Lo-Fi', vibe: 'Chill warm synth groove' },
+  { id: 'hype', icon: '⚡', name: 'Brisbane Night Hype', vibe: 'Driving stadium electronic' },
+  { id: 'off', icon: '🔕', name: 'Music Off (SFX Only)', vibe: 'Horns, splashes & cheers only' },
 ];
-const BGM_BASS: number[] = [
-  174.61, 196.0, 164.81, 110.0, 146.83, 196.0, 130.81, 130.81,
-];
-// 64 eighth-note steps (8 bars x 8 eighths), 0 = rest
-const BGM_MELODY: number[] = [
-  // Bar 1 (F): bright fanfare pickup
-  523.25, 0, 659.25, 698.46, 880.0, 0, 783.99, 698.46,
-  // Bar 2 (G): soaring lift
-  783.99, 0, 659.25, 587.33, 659.25, 0, 783.99, 0,
-  // Bar 3 (Em): heroic stride
-  783.99, 0, 987.77, 880.0, 783.99, 0, 659.25, 587.33,
-  // Bar 4 (Am): warm answer
-  659.25, 0, 523.25, 0, 440.0, 523.25, 659.25, 0,
-  // Bar 5 (Dm): bouncy momentum
-  587.33, 0, 698.46, 880.0, 783.99, 0, 698.46, 659.25,
-  // Bar 6 (G): climbing brass
-  587.33, 0, 659.25, 783.99, 987.77, 0, 880.0, 783.99,
-  // Bar 7 (C): triumphant stadium arrival
-  1046.5, 0, 987.77, 880.0, 783.99, 0, 659.25, 783.99,
-  // Bar 8 (C7): upbeat turnaround
-  880.0, 0, 783.99, 0, 659.25, 587.33, 523.25, 0,
-];
+
+interface TrackPattern {
+  stepSec: number;
+  chords: number[][];
+  bass: number[];
+  melody: number[];
+  leadWave: OscillatorType;
+  leadWave2: OscillatorType;
+  padWave: OscillatorType;
+  filterCutoff: number;
+  bassPattern: number[];
+}
+
+const TRACK_PATTERNS: Record<Exclude<MusicTrackId, 'off'>, TrackPattern> = {
+  olympic: {
+    stepSec: 60 / 124 / 2,
+    chords: [
+      [349.23, 440.0, 523.25],
+      [392.0, 493.88, 587.33],
+      [329.63, 392.0, 493.88],
+      [220.0, 329.63, 440.0],
+      [293.66, 349.23, 440.0],
+      [392.0, 493.88, 587.33],
+      [261.63, 329.63, 392.0],
+      [261.63, 329.63, 466.16],
+    ],
+    bass: [174.61, 196.0, 164.81, 110.0, 146.83, 196.0, 130.81, 130.81],
+    melody: [
+      523.25, 0, 659.25, 698.46, 880.0, 0, 783.99, 698.46,
+      783.99, 0, 659.25, 587.33, 659.25, 0, 783.99, 0,
+      783.99, 0, 987.77, 880.0, 783.99, 0, 659.25, 587.33,
+      659.25, 0, 523.25, 0, 440.0, 523.25, 659.25, 0,
+      587.33, 0, 698.46, 880.0, 783.99, 0, 698.46, 659.25,
+      587.33, 0, 659.25, 783.99, 987.77, 0, 880.0, 783.99,
+      1046.5, 0, 987.77, 880.0, 783.99, 0, 659.25, 783.99,
+      880.0, 0, 783.99, 0, 659.25, 587.33, 523.25, 0,
+    ],
+    leadWave: 'triangle',
+    leadWave2: 'sawtooth',
+    padWave: 'triangle',
+    filterCutoff: 2200,
+    bassPattern: [0, 3, 4, 6],
+  },
+  arcade: {
+    stepSec: 60 / 142 / 2,
+    chords: [
+      [392.0, 493.88, 587.33],
+      [293.66, 369.99, 440.0],
+      [329.63, 392.0, 493.88],
+      [261.63, 329.63, 392.0],
+      [392.0, 493.88, 587.33],
+      [293.66, 369.99, 440.0],
+      [261.63, 329.63, 392.0],
+      [293.66, 369.99, 523.25],
+    ],
+    bass: [196.0, 146.83, 164.81, 130.81, 196.0, 146.83, 130.81, 146.83],
+    melody: [
+      783.99, 987.77, 1174.66, 0, 987.77, 783.99, 880.0, 0,
+      739.99, 880.0, 1174.66, 0, 880.0, 739.99, 659.25, 0,
+      659.25, 783.99, 987.77, 0, 880.0, 783.99, 659.25, 587.33,
+      523.25, 659.25, 783.99, 0, 1046.5, 0, 987.77, 0,
+      783.99, 987.77, 1174.66, 1318.5, 1174.66, 987.77, 880.0, 0,
+      739.99, 880.0, 987.77, 1174.66, 987.77, 880.0, 739.99, 0,
+      1046.5, 987.77, 880.0, 783.99, 659.25, 783.99, 880.0, 987.77,
+      1174.66, 0, 1174.66, 987.77, 880.0, 739.99, 783.99, 0,
+    ],
+    leadWave: 'square',
+    leadWave2: 'triangle',
+    padWave: 'triangle',
+    filterCutoff: 1950,
+    bassPattern: [0, 2, 4, 6],
+  },
+  lofi: {
+    stepSec: 60 / 92 / 2,
+    chords: [
+      [349.23, 440.0, 523.25, 659.25],
+      [329.63, 392.0, 493.88, 587.33],
+      [293.66, 349.23, 440.0, 523.25],
+      [261.63, 329.63, 392.0, 493.88],
+      [349.23, 440.0, 523.25, 659.25],
+      [329.63, 392.0, 493.88, 587.33],
+      [293.66, 349.23, 440.0, 523.25],
+      [246.94, 293.66, 392.0, 493.88],
+    ],
+    bass: [174.61, 164.81, 146.83, 130.81, 174.61, 164.81, 146.83, 196.0],
+    melody: [
+      659.25, 0, 0, 523.25, 0, 587.33, 659.25, 0,
+      587.33, 0, 0, 493.88, 0, 523.25, 0, 0,
+      523.25, 0, 440.0, 0, 523.25, 0, 587.33, 0,
+      493.88, 0, 0, 392.0, 0, 440.0, 523.25, 0,
+      659.25, 0, 783.99, 0, 659.25, 0, 523.25, 0,
+      587.33, 0, 659.25, 0, 587.33, 0, 493.88, 0,
+      523.25, 0, 587.33, 0, 440.0, 0, 523.25, 0,
+      392.0, 0, 0, 440.0, 493.88, 0, 0, 0,
+    ],
+    leadWave: 'sine',
+    leadWave2: 'triangle',
+    padWave: 'sine',
+    filterCutoff: 1150,
+    bassPattern: [0, 5],
+  },
+  hype: {
+    stepSec: 60 / 134 / 2,
+    chords: [
+      [220.0, 261.63, 329.63],
+      [349.23, 440.0, 523.25],
+      [261.63, 329.63, 392.0],
+      [392.0, 493.88, 587.33],
+      [220.0, 261.63, 329.63],
+      [349.23, 440.0, 523.25],
+      [293.66, 349.23, 440.0],
+      [329.63, 415.3, 493.88],
+    ],
+    bass: [110.0, 174.61, 130.81, 196.0, 110.0, 174.61, 146.83, 164.81],
+    melody: [
+      880.0, 0, 659.25, 880.0, 1046.5, 0, 880.0, 659.25,
+      698.46, 0, 523.25, 698.46, 880.0, 0, 783.99, 698.46,
+      783.99, 0, 523.25, 783.99, 1046.5, 0, 987.77, 783.99,
+      783.99, 0, 587.33, 783.99, 987.77, 0, 880.0, 783.99,
+      880.0, 1046.5, 1318.5, 0, 1046.5, 880.0, 783.99, 659.25,
+      698.46, 880.0, 1046.5, 0, 880.0, 698.46, 659.25, 523.25,
+      587.33, 698.46, 880.0, 0, 1046.5, 0, 880.0, 698.46,
+      830.61, 0, 987.77, 0, 1318.5, 0, 987.77, 0,
+    ],
+    leadWave: 'sawtooth',
+    leadWave2: 'sawtooth',
+    padWave: 'triangle',
+    filterCutoff: 2500,
+    bassPattern: [0, 1, 2, 3, 4, 5, 6, 7],
+  },
+};
 
 class SwimAudioEngine {
   private ctx: AudioContext | null = null;
@@ -43,6 +157,7 @@ class SwimAudioEngine {
   private bgmStep: number = 0;
   private bgmMode: 'menu' | 'race' = 'menu';
   private bgmEra: 'club' | 'ncaa' | 'olympic' = 'club';
+  private bgmTrack: MusicTrackId = 'olympic';
   private takeYourMarkSilent: boolean = false;
   private noiseBuffer: AudioBuffer | null = null;
   private roarGain: GainNode | null = null;
@@ -55,10 +170,32 @@ class SwimAudioEngine {
   constructor() {
     try {
       this.muted = localStorage.getItem(MUTE_KEY) === '1';
+      const savedTrack = localStorage.getItem(TRACK_KEY) as MusicTrackId | null;
+      if (savedTrack && MUSIC_TRACKS.some((t) => t.id === savedTrack)) {
+        this.bgmTrack = savedTrack;
+      }
     } catch {
       this.muted = false;
     }
     this.attachGestureUnlock();
+  }
+
+  public getMusicTrack(): MusicTrackId {
+    return this.bgmTrack;
+  }
+
+  public setMusicTrack(track: MusicTrackId): void {
+    this.bgmTrack = track;
+    this.bgmStep = 0;
+    try {
+      localStorage.setItem(TRACK_KEY, track);
+    } catch {
+      // Ignore storage errors
+    }
+    this.stopBgmLoop();
+    if (track !== 'off' && !this.muted && this.userUnlocked) {
+      this.startBgmLoop();
+    }
   }
 
   /** Capture any first touch/tap/key on iOS Safari & PWAs to unlock audio cleanly (B30-safe) */
@@ -218,10 +355,11 @@ class SwimAudioEngine {
   }
 
   private startBgmLoop(): void {
-    if (this.bgmTimer !== null || this.muted || !this.userUnlocked || typeof window === 'undefined') return;
+    if (this.bgmTimer !== null || this.muted || this.bgmTrack === 'off' || !this.userUnlocked || typeof window === 'undefined') return;
+    const pattern = TRACK_PATTERNS[this.bgmTrack];
     this.bgmTimer = window.setInterval(() => {
       this.playBgmStep();
-    }, Math.round(BGM_STEP_SEC * 1000));
+    }, Math.round(pattern.stepSec * 1000));
   }
 
   private stopBgmLoop(): void {
@@ -232,30 +370,32 @@ class SwimAudioEngine {
   }
 
   private playBgmStep(): void {
+    if (this.bgmTrack === 'off') return;
     const ctx = this.ready();
     if (!ctx || !this.bgmGain || document.hidden) return;
+    const pattern = TRACK_PATTERNS[this.bgmTrack];
+    const stepSec = pattern.stepSec;
     const step = this.bgmStep % 64;
     this.bgmStep = (this.bgmStep + 1) % 64;
     const now = ctx.currentTime + 0.02;
     const bar = Math.floor(step / 8);
     const beatInBar = step % 8;
 
-    // 1. Warm Olympic string/brass pad chord at the start of each bar
     if (beatInBar === 0) {
-      const chord = BGM_CHORDS[bar];
+      const chord = pattern.chords[bar];
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(this.bgmEra === 'olympic' ? 1280 : 920, now);
+      filter.frequency.setValueAtTime(this.bgmTrack === 'lofi' ? 760 : this.bgmEra === 'olympic' ? 1280 : 920, now);
       filter.connect(this.bgmGain);
-      const dur = BGM_STEP_SEC * 7.6;
+      const dur = stepSec * 7.6;
       chord.forEach((freq) => {
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
-        osc.type = 'triangle';
+        osc.type = pattern.padWave;
         osc.frequency.setValueAtTime(freq, now);
         g.gain.setValueAtTime(0.001, now);
-        g.gain.linearRampToValueAtTime(this.bgmEra === 'olympic' ? 0.034 : 0.028, now + 0.14);
-        g.gain.setValueAtTime(0.024, now + dur - 0.25);
+        g.gain.linearRampToValueAtTime(this.bgmTrack === 'lofi' ? 0.032 : this.bgmEra === 'olympic' ? 0.034 : 0.026, now + 0.14);
+        g.gain.setValueAtTime(0.022, now + dur - 0.25);
         g.gain.exponentialRampToValueAtTime(0.001, now + dur);
         osc.connect(g);
         g.connect(filter);
@@ -264,42 +404,42 @@ class SwimAudioEngine {
       });
     }
 
-    // 2. Bouncy upbeat Wii-sports bass groove (steps 0, 3, 4, 6)
-    if (beatInBar === 0 || beatInBar === 3 || beatInBar === 4 || beatInBar === 6) {
-      const root = BGM_BASS[bar];
-      const freq = beatInBar === 4 ? root * 1.5 : root;
+    if (pattern.bassPattern.includes(beatInBar)) {
+      const root = pattern.bass[bar];
+      const freq = this.bgmTrack === 'hype' && beatInBar % 2 === 1 ? root * 2 : beatInBar === 4 ? root * 1.5 : root;
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
-      osc.type = 'triangle';
+      osc.type = this.bgmTrack === 'hype' ? 'sawtooth' : 'triangle';
       osc.frequency.setValueAtTime(freq, now);
       g.gain.setValueAtTime(0.001, now);
-      g.gain.linearRampToValueAtTime(0.055, now + 0.015);
-      g.gain.exponentialRampToValueAtTime(0.001, now + BGM_STEP_SEC * 0.9);
+      g.gain.linearRampToValueAtTime(this.bgmTrack === 'hype' ? 0.044 : 0.055, now + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, now + stepSec * 0.9);
       osc.connect(g);
       g.connect(this.bgmGain);
       osc.start(now);
-      osc.stop(now + BGM_STEP_SEC);
+      osc.stop(now + stepSec);
     }
 
-    // 3. Heroic Olympic brass/marimba lead melody (+ brass harmony in Olympic era)
-    const leadFreq = BGM_MELODY[step];
+    const leadFreq = pattern.melody[step];
     if (leadFreq > 0) {
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(this.bgmEra === 'olympic' ? 2600 : 2200, now);
-      filter.frequency.exponentialRampToValueAtTime(1150, now + BGM_STEP_SEC * 1.5);
+      const topCutoff = this.bgmEra === 'olympic' ? pattern.filterCutoff + 350 : pattern.filterCutoff;
+      filter.frequency.setValueAtTime(topCutoff, now);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(650, topCutoff * 0.52), now + stepSec * 1.5);
       filter.connect(this.bgmGain);
 
       const osc1 = ctx.createOscillator();
       const osc2 = ctx.createOscillator();
       const g = ctx.createGain();
-      osc1.type = 'triangle';
-      osc2.type = 'sawtooth';
+      osc1.type = pattern.leadWave;
+      osc2.type = pattern.leadWave2;
       osc1.frequency.setValueAtTime(leadFreq, now);
       osc2.frequency.setValueAtTime(leadFreq * 1.003, now);
-      const dur = BGM_MELODY[(step + 1) % 64] === 0 ? BGM_STEP_SEC * 1.75 : BGM_STEP_SEC * 0.88;
+      const dur = pattern.melody[(step + 1) % 64] === 0 ? stepSec * 1.75 : stepSec * 0.88;
+      const leadPeak = this.bgmTrack === 'arcade' ? 0.032 : 0.042;
       g.gain.setValueAtTime(0.001, now);
-      g.gain.linearRampToValueAtTime(0.042, now + 0.018);
+      g.gain.linearRampToValueAtTime(leadPeak, now + 0.018);
       g.gain.exponentialRampToValueAtTime(0.001, now + dur);
       osc1.connect(g);
       osc2.connect(g);
@@ -309,7 +449,7 @@ class SwimAudioEngine {
       osc1.stop(now + dur + 0.03);
       osc2.stop(now + dur + 0.03);
 
-      if (this.bgmEra === 'olympic') {
+      if (this.bgmTrack === 'olympic' && this.bgmEra === 'olympic') {
         const harm = ctx.createOscillator();
         const hg = ctx.createGain();
         harm.type = 'sawtooth';
@@ -324,26 +464,25 @@ class SwimAudioEngine {
       }
     }
 
-    // 4. Stadium percussion pulse (kick on 1 & 3, NCAA/Olympic driving snare on 2 & 4, off-beat shaker)
-    if (beatInBar === 0 || beatInBar === 4) {
+    if (beatInBar === 0 || (this.bgmTrack !== 'lofi' && beatInBar === 4)) {
       const kick = ctx.createOscillator();
       const kg = ctx.createGain();
       kick.type = 'sine';
-      kick.frequency.setValueAtTime(125, now);
-      kick.frequency.exponentialRampToValueAtTime(48, now + 0.09);
-      kg.gain.setValueAtTime(0.055, now);
+      kick.frequency.setValueAtTime(this.bgmTrack === 'hype' ? 140 : 125, now);
+      kick.frequency.exponentialRampToValueAtTime(46, now + 0.09);
+      kg.gain.setValueAtTime(this.bgmTrack === 'lofi' ? 0.04 : 0.055, now);
       kg.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
       kick.connect(kg);
       kg.connect(this.bgmGain);
       kick.start(now);
       kick.stop(now + 0.11);
-    } else if ((this.bgmEra === 'ncaa' || this.bgmEra === 'olympic') && (beatInBar === 2 || beatInBar === 6)) {
+    } else if ((this.bgmTrack === 'hype' || this.bgmTrack === 'arcade' || this.bgmEra === 'ncaa' || this.bgmEra === 'olympic') && (beatInBar === 2 || beatInBar === 6)) {
       const tom = ctx.createOscillator();
       const tg = ctx.createGain();
       tom.type = 'triangle';
       tom.frequency.setValueAtTime(195, now);
       tom.frequency.exponentialRampToValueAtTime(92, now + 0.08);
-      tg.gain.setValueAtTime(0.042, now);
+      tg.gain.setValueAtTime(this.bgmTrack === 'lofi' ? 0.022 : 0.04, now);
       tg.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
       tom.connect(tg);
       tg.connect(this.bgmGain);
@@ -371,7 +510,7 @@ class SwimAudioEngine {
       hp.type = 'highpass';
       hp.frequency.setValueAtTime(6500, now);
       const hg = ctx.createGain();
-      hg.gain.setValueAtTime(0.014, now);
+      hg.gain.setValueAtTime(this.bgmTrack === 'lofi' ? 0.009 : 0.014, now);
       hg.gain.exponentialRampToValueAtTime(0.001, now + 0.038);
       hat.connect(hp);
       hp.connect(hg);

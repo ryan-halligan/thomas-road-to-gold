@@ -52,7 +52,7 @@ function buildEffectChips(
 
 export function EventCardModal({ event, theme, onChoose }: EventCardModalProps) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 backdrop-blur-sm p-3 sm:p-5">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 backdrop-blur-sm px-3 sm:px-5 safe-top safe-bottom">
       <div
         className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-3xl border-2 shadow-2xl overflow-hidden"
         style={{

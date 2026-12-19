@@ -177,7 +177,7 @@ export function CareerHub({
 
   useEffect(() => {
     if (!showEventSheet) return;
-    eventSheetRef.current?.focus();
+    eventSheetRef.current?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setShowEventSheet(false);
     };

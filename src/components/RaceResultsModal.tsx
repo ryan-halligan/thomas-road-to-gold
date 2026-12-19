@@ -54,7 +54,7 @@ export function RaceResultsModal({
 
   // Prevent accidental dismissal from a final sprint thumb tap or held key (B08)
   useEffect(() => {
-    dialogRef.current?.focus();
+    dialogRef.current?.focus({ preventScroll: true });
     const timer = setTimeout(() => setContinueUnlocked(true), 450);
     return () => clearTimeout(timer);
   }, []);
@@ -130,7 +130,7 @@ export function RaceResultsModal({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 backdrop-blur-sm p-2.5 sm:p-5">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 backdrop-blur-sm px-2.5 sm:px-5 safe-top safe-bottom">
       {shouldCelebrateConfetti && (
         <ConfettiBurst
           burstKey={`res-${title}-${result.officialTimeSec}`}
@@ -145,7 +145,7 @@ export function RaceResultsModal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="w-full max-w-lg max-h-[92dvh] flex flex-col rounded-2xl border-2 border-amber-400/80 bg-[#05070A] shadow-[0_0_48px_rgba(250,204,21,0.22)] overflow-hidden outline-none"
+        className="w-full max-w-lg max-h-full flex flex-col rounded-2xl border-2 border-amber-400/80 bg-[#05070A] shadow-[0_0_48px_rgba(250,204,21,0.22)] overflow-hidden outline-none"
       >
         {/* Top Omega Bar */}
         <div

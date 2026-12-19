@@ -393,7 +393,7 @@ export function RelayModal({ spec, theme, onComplete }: RelayModalProps) {
   // Focus watch/done card and enforce 450ms accidental-tap lock on Continue (B08/B23)
   useEffect(() => {
     if (phase === 'watch' || phase === 'done') {
-      containerRef.current?.focus();
+      containerRef.current?.focus({ preventScroll: true });
     }
     if (phase !== 'done') {
       setContinueUnlocked(false);
