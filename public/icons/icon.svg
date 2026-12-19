@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#009A44"/>
+      <stop offset="100%" stop-color="#043A1C"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#D6E800"/>
+      <stop offset="100%" stop-color="#9CB000"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- Pool lane lines -->
+  <g opacity="0.22" stroke="#D6E800" stroke-width="8" stroke-dasharray="18 14">
+    <line x1="72" y1="130" x2="440" y2="130"/>
+    <line x1="72" y1="382" x2="440" y2="382"/>
+  </g>
+  <!-- Water wave ribbons -->
+  <path d="M56 320 Q128 292 200 320 T344 320 T456 320" fill="none" stroke="#38BDF8" stroke-width="14" stroke-linecap="round" opacity="0.7"/>
+  <path d="M56 356 Q128 328 200 356 T344 356 T456 356" fill="none" stroke="#7DD3FC" stroke-width="8" stroke-linecap="round" opacity="0.45"/>
+  <!-- Gold medal emblem -->
+  <polygon points="210,72 302,72 278,162 234,162" fill="#D6E800"/>
+  <circle cx="256" cy="236" r="96" fill="url(#gold)" stroke="#FFFFFF" stroke-width="10"/>
+  <circle cx="256" cy="236" r="76" fill="#06381D"/>
+  <text x="256" y="266" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-weight="900" font-size="94" fill="#D6E800" letter-spacing="-3">TH</text>
+  <!-- Bottom wordmark -->
+  <text x="256" y="438" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-weight="900" font-size="40" fill="#FFFFFF" letter-spacing="4">ROAD TO GOLD</text>
+</svg>

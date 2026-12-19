@@ -1,0 +1,89 @@
+@import "tailwindcss";
+
+:root {
+  --stage-primary: #009a44;
+  --stage-primary-dark: #006b30;
+  --stage-accent: #d6e800;
+  --stage-bg: #051610;
+  --stage-surface: #0a241b;
+  --stage-border: rgba(214, 232, 0, 0.25);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--stage-bg);
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.touch-btn {
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.omega-digits {
+  font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', 'Roboto Mono', Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.safe-top {
+  padding-top: max(env(safe-area-inset-top), 0.5rem);
+}
+
+.safe-bottom {
+  padding-bottom: max(env(safe-area-inset-bottom), 0.75rem);
+}
+
+@keyframes pulse-ring {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.18);
+    opacity: 0;
+  }
+}
+
+.animate-pulse-ring {
+  animation: pulse-ring 0.9s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@keyframes float-stat-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.88);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -2px) scale(1.04);
+  }
+  78% {
+    opacity: 1;
+    transform: translate(-50%, -14px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -26px) scale(0.95);
+  }
+}
+
+.animate-stat-pop {
+  animation: float-stat-pop 1.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.stadium-stripes {
+  background-image: repeating-linear-gradient(
+    -35deg,
+    rgba(255, 255, 255, 0.025) 0px,
+    rgba(255, 255, 255, 0.025) 14px,
+    transparent 14px,
+    transparent 42px
+  );
+}

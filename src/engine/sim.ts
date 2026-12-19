@@ -1,0 +1,1288 @@
+import { getCollegeById, type CollegeDef } from '../data/colleges';
+import { getNewlyAchievedCut } from '../data/cuts';
+import { getEquippedSuitEffects, getGearById, type GearId } from '../data/gear';
+import { pickNextStoryEvent, type StoryEventCard } from '../data/events';
+import type { RelayOutcome, RelaySpec } from '../components/RelayModal';
+import {
+  HALLIGAN_FAMILY_LADDER,
+  getPassedFamilyIds,
+} from '../data/familyLegacy';
+import {
+  buildRivalsForMeet,
+  getMeetForStep,
+  type MeetAct,
+  type MeetDefinition,
+} from '../data/meets';
+import type { StageTransitionData } from '../components/StageTransitionModal';
+import type { LegacyPerkId } from '../storage/saveManager';
+import {
+  DUNWOODY_THEME,
+  TAIWAN_THEME,
+  TEAM_USA_THEME,
+  resolveStageTheme,
+  type StageTheme,
+} from '../theme/stageTheme';
+import {
+  BALANCE,
+  PLAYABLE_EVENTS,
+  type PlayableEventId,
+  type TrainingFocusId,
+} from './balance';
+import type { RaceConfig, RaceResult, StrokeId, SwimmerStats } from './raceEngine';
+
+export const SAVE_STORAGE_KEY = 'thomas_rtg_save_v1';
+
+export type CareerScreenPhase =
+  | 'hub'
+  | 'racing'
+  | 'meet-result'
+  | 'recruiting'
+  | 'taiwan-choice'
+  | 'olympic-schedule'
+  | 'relay-dynamo'
+  | 'relay-olympic'
+  | 'stage-transition'
+  | 'career-complete';
+
+export interface OlympicMedalEntry {
+  eventId: PlayableEventId;
+  eventLabel: string;
+  rank: number;
+  officialTimeSec: number;
+  medal: 'gold' | 'silver' | 'bronze' | null;
+}
+
+export interface MeetHistoryEntry {
+  meetId: string;
+  meetName: string;
+  act: MeetAct;
+  eventId: PlayableEventId;
+  eventLabel: string;
+  rank: number;
+  laneCount: number;
+  officialTimeSec: number;
+  course: 'SCY' | 'LCM';
+  beatMainRival: boolean;
+  mainRivalName: string | null;
+  isOlympicGold?: boolean;
+  isJackpotWin?: boolean;
+}
+
+export interface CareerLogItem {
+  id: number;
+  text: string;
+  tone: 'good' | 'warn' | 'accent' | 'neutral';
+}
+
+export interface CareerState {
+  version: 1;
+  createdAt: number;
+  screen: CareerScreenPhase;
+  age: number;
+  act: MeetAct;
+  /** 1..10 matching MILESTONE_MEETS order */
+  meetOrder: number;
+  /** Training turns remaining before the current milestone meet */
+  trainingTurnsLeft: number;
+  primaryEvent: PlayableEventId;
+  /** Core stats */
+  speed: number;
+  endurance: number;
+  underwaters: number;
+  composure: number;
+  gpa: number;
+  strokeRatings: Record<StrokeId, number>;
+  /** Dynamic physical condition */
+  fatigue: number; // 0-100
+  fitnessBank: number; // 0-100 (converts into Taper Peak on rest!)
+  taperBonus: number; // 0-100
+  /** Recruiting & branch state */
+  committedCollegeId: string | null;
+  nationalBranch: 'usa' | 'taiwan';
+  taiwanDecisionMade: boolean;
+  /** Tracking */
+  bestTimesScy: Partial<Record<PlayableEventId, number>>;
+  meetHistory: MeetHistoryEntry[];
+  lastMeetResult: {
+    meet: MeetDefinition;
+    eventId: PlayableEventId;
+    result: RaceResult;
+    qualified: boolean;
+    message: string;
+    prDropSec?: number | null;
+    newCutLabel?: string | null;
+  } | null;
+  lastDualRecap: string | null;
+  outcome: 'olympic-gold' | 'olympic-podium' | 'olympic-finalist' | 'trials-miss' | null;
+  jackpotWins: number;
+  log: CareerLogItem[];
+  nextLogId: number;
+  /** Day 3 & V2: Story Events, Family Legacy, Stage Screens & Multi-Event Olympics */
+  activePerks: LegacyPerkId[];
+  seenEventIds: string[];
+  activeEvent: StoryEventCard | null;
+  eventsThisMeet: number;
+  powerPtsBonus: number;
+  passedFamilyIds: string[];
+  pendingFamilyToast: string | null;
+  pendingStageTransition: StageTransitionData | null;
+  olympicSchedule: PlayableEventId[];
+  olympicEventIndex: number;
+  olympicMedals: OlympicMedalEntry[];
+  /** Pack 3 & Pack 5: Relays + Tech Suit Gear Locker */
+  dynamoRelayDone: boolean;
+  olympicRelayDone: boolean;
+  unlockedGear: GearId[];
+  equippedSuitId: GearId;
+  pendingGearToast: string | null;
+}
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+function pushLog(
+  state: CareerState,
+  text: string,
+  tone: CareerLogItem['tone'] = 'neutral'
+): void {
+  state.log.unshift({ id: state.nextLogId++, text, tone });
+  if (state.log.length > 8) {
+    state.log.pop();
+  }
+}
+
+export function getActiveStageKey(
+  career: CareerState
+): 'dynamo' | 'dunwoody' | 'college' | 'usa' | 'taiwan' {
+  if (career.act === 1) return 'dynamo';
+  if (career.act === 2) return 'dunwoody';
+  if (career.act === 3) return 'college';
+  return career.nationalBranch === 'taiwan' ? 'taiwan' : 'usa';
+}
+
+export function getActiveTheme(career: CareerState): StageTheme {
+  const college = getCollegeById(career.committedCollegeId);
+  return resolveStageTheme(getActiveStageKey(career), college?.theme ?? null);
+}
+
+export function getCurrentMeet(career: CareerState): MeetDefinition {
+  const college = getCollegeById(career.committedCollegeId);
+  return getMeetForStep(career.meetOrder, career.nationalBranch, college);
+}
+
+export function getTeamTagForCareer(career: CareerState): string {
+  if (career.act === 1) return 'DYNA';
+  if (career.act === 2) return 'DHS';
+  if (career.act === 3) {
+    const c = getCollegeById(career.committedCollegeId);
+    if (!c) return 'NCAA';
+    return c.shortName.replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase();
+  }
+  return career.nationalBranch === 'taiwan' ? 'TWN' : 'USA';
+}
+
+export function createNewCareer(unlockedPerks: LegacyPerkId[] = []): CareerState {
+  const start = BALANCE.startingStats;
+  const firstMeet = getMeetForStep(1, 'usa');
+  const hasRibbons = unlockedPerks.includes('branches-ribbons');
+  const state: CareerState = {
+    version: 1,
+    createdAt: Date.now(),
+    screen: 'hub',
+    age: 14,
+    act: 1,
+    meetOrder: 1,
+    trainingTurnsLeft: firstMeet.trainingTurnsBefore,
+    primaryEvent: '200-bk',
+    speed: start.speed + (hasRibbons ? 4 : 0),
+    endurance: start.endurance,
+    underwaters: start.underwaters,
+    composure: start.composure,
+    gpa: start.gpa,
+    strokeRatings: { ...start.strokeRatings },
+    fatigue: start.fatigue,
+    fitnessBank: 22,
+    taperBonus: start.taperBonus,
+    committedCollegeId: null,
+    nationalBranch: 'usa',
+    taiwanDecisionMade: false,
+    bestTimesScy: {
+      '200-bk': 118.01,
+      '100-bk': 54.90,
+      '200-fr': 113.06,
+      '200-im': 123.21,
+      '200-fl': 130.38,
+    },
+    meetHistory: [],
+    lastMeetResult: null,
+    lastDualRecap: null,
+    outcome: null,
+    jackpotWins: 0,
+    log: [
+      {
+        id: 1,
+        text: 'Welcome to Dynamo Swim Club! First stop: Woodie B Malone Invitational.',
+        tone: 'accent',
+      },
+    ],
+    nextLogId: 2,
+    activePerks: [...unlockedPerks],
+    seenEventIds: [],
+    activeEvent: null,
+    eventsThisMeet: 0,
+    powerPtsBonus: 0,
+    passedFamilyIds: [],
+    pendingFamilyToast: null,
+    pendingStageTransition: null,
+    olympicSchedule: [],
+    olympicEventIndex: 0,
+    olympicMedals: [],
+    dynamoRelayDone: false,
+    olympicRelayDone: false,
+    unlockedGear: ['dynamo-brief'],
+    equippedSuitId: 'dynamo-brief',
+    pendingGearToast: null,
+  };
+  state.passedFamilyIds = getPassedFamilyIds(computePowerPoints(state), false);
+  return state;
+}
+
+/**
+ * Deterministic projected SCY time for any playable event given current
+ * attributes, stroke ratings, Taper Peak, and Fatigue penalty.
+ */
+export function computeProjectedScyTime(
+  career: CareerState,
+  eventId: PlayableEventId = career.primaryEvent
+): number {
+  const ev = PLAYABLE_EVENTS[eventId];
+  const base = BALANCE.startingStats;
+  const w = BALANCE.progressionWeights;
+
+  const strokeVal =
+    eventId === '200-im'
+      ? (career.strokeRatings.butterfly +
+          career.strokeRatings.backstroke +
+          career.strokeRatings.breaststroke +
+          career.strokeRatings.freestyle) /
+        4
+      : career.strokeRatings[ev.primaryStroke];
+
+  const baseStrokeVal =
+    eventId === '200-im'
+      ? (base.strokeRatings.butterfly +
+          base.strokeRatings.backstroke +
+          base.strokeRatings.breaststroke +
+          base.strokeRatings.freestyle) /
+        4
+      : base.strokeRatings[ev.primaryStroke];
+
+  const rawDrop200 =
+    (career.speed - base.speed) * w.speedWeight +
+    (career.endurance - base.endurance) * w.enduranceWeight +
+    (career.underwaters - base.underwaters) * w.underwatersWeight +
+    (career.composure - base.composure) * w.composureWeight +
+    (strokeVal - baseStrokeVal) * w.strokePrimaryWeight;
+
+  const distScale = ev.distanceYards === 100 ? w.distanceScale100 : 1.0;
+
+  // Taper Peak time drop (0..3.4s on 200yd baseline!)
+  const taperDrop =
+    (career.taperBonus / 100) * BALANCE.taper.maxProjectedDrop200Sec * distScale;
+
+  // Heavy Legs fatigue penalty when fatigue > 75
+  const fatiguePenalty =
+    career.fatigue > BALANCE.fatigue.heavyLegsThreshold
+      ? ((career.fatigue - BALANCE.fatigue.heavyLegsThreshold) /
+          (100 - BALANCE.fatigue.heavyLegsThreshold)) *
+        BALANCE.fatigue.projectedPenaltyMaxSec *
+        distScale
+      : 0;
+
+  // Tech Suit drag reduction from Gear Locker!
+  const gearFx = getEquippedSuitEffects(
+    career.equippedSuitId ?? 'dynamo-brief',
+    career.unlockedGear ?? ['dynamo-brief']
+  );
+  const gearDrop = gearFx.dragDrop200Sec * distScale;
+
+  const projected =
+    ev.baselineScySec -
+    Math.max(0, rawDrop200) * distScale -
+    taperDrop -
+    gearDrop +
+    fatiguePenalty;
+
+  // Floor slightly below Olympic Gold so a truly maxed+peaked Thomas can break records!
+  return Number(Math.max(ev.olympicGoldScySec - 2.2, projected).toFixed(2));
+}
+
+export function computeProjectedCourseTime(
+  career: CareerState,
+  eventId: PlayableEventId,
+  course: 'SCY' | 'LCM'
+): number {
+  const scy = computeProjectedScyTime(career, eventId);
+  if (course === 'SCY') return scy;
+  return Number((scy * PLAYABLE_EVENTS[eventId].lcmFactor).toFixed(2));
+}
+
+/**
+ * Computes approximate Recruiting Power Points based on Thomas's best event
+ * projection + stat growth. Used to gate the Top 25 College Rankings board!
+ */
+export function computePowerPoints(career: CareerState): number {
+  const ev = PLAYABLE_EVENTS[career.primaryEvent];
+  const baseScy = ev.baselineScySec;
+  const projScy = computeProjectedScyTime(career, career.primaryEvent);
+  const fasterSec = Math.max(0, baseScy - projScy);
+  const equiv200Faster = ev.distanceYards === 100 ? fasterSec * 2.05 : fasterSec;
+  const pts =
+    ev.baselinePowerPts + equiv200Faster * BALANCE.recruiting.powerPtsPerSecFaster200;
+
+  // Also credit the best of 200 BK baseline if player temporarily switched events
+  const bkProj = computeProjectedScyTime(career, '200-bk');
+  const bkPts =
+    PLAYABLE_EVENTS['200-bk'].baselinePowerPts +
+    Math.max(0, PLAYABLE_EVENTS['200-bk'].baselineScySec - bkProj) *
+      BALANCE.recruiting.powerPtsPerSecFaster200;
+
+  const basePts = Math.max(pts, bkPts) + (career.powerPtsBonus ?? 0);
+  const prestigeMult = career.activePerks?.includes('halligan-bloodline') ? 1.12 : 1.0;
+  return Math.round(basePts * prestigeMult);
+}
+
+function checkNewlyPassedFamily(state: CareerState): void {
+  const pts = computePowerPoints(state);
+  const wonGold = state.outcome === 'olympic-gold';
+  const nowPassed = getPassedFamilyIds(pts, wonGold);
+  const newly = nowPassed.filter((id) => !state.passedFamilyIds.includes(id));
+  if (newly.length > 0) {
+    state.passedFamilyIds = nowPassed;
+    const topMember = HALLIGAN_FAMILY_LADDER.find((m) => newly.includes(m.id));
+    if (topMember) {
+      const msg = topMember.requiresOlympicGold
+        ? '🥇 #1 IN THE HALLIGAN FAMILY: OLYMPIC GOLD MEDALIST!'
+        : `🏆 PASSED ${topMember.name.toUpperCase()} ON THE FAMILY LEADERBOARD!`;
+      state.pendingFamilyToast = msg;
+      pushLog(state, msg, 'accent');
+    }
+  }
+}
+
+function getTrainingMultiplier(career: CareerState): {
+  speed: number;
+  endurance: number;
+  underwaters: number;
+  composure: number;
+  taperAdd: number;
+} {
+  let speed = 1;
+  let endurance = 1;
+  let underwaters = 1;
+  let composure = 1;
+  let taperAdd = 0;
+
+  if (career.act === 3 && career.committedCollegeId) {
+    const college = getCollegeById(career.committedCollegeId);
+    if (college) {
+      speed = college.buffs.speedMult;
+      endurance = college.buffs.enduranceMult;
+      underwaters = college.buffs.underwatersMult;
+      composure = college.buffs.composureMult;
+      taperAdd = college.buffs.taperBonusAdd;
+    }
+  }
+
+  if (career.act === 4 && career.nationalBranch === 'taiwan') {
+    const m = BALANCE.olympics.taiwanTrainingBuffMult;
+    speed *= m;
+    endurance *= m;
+    underwaters *= m;
+  }
+
+  return { speed, endurance, underwaters, composure, taperAdd };
+}
+
+export function applyTrainingTurn(
+  prev: CareerState,
+  focus: TrainingFocusId
+): CareerState {
+  if (prev.trainingTurnsLeft <= 0 || prev.screen !== 'hub') return prev;
+
+  const next: CareerState = {
+    ...prev,
+    strokeRatings: { ...prev.strokeRatings },
+    log: [...prev.log],
+  };
+
+  const ev = PLAYABLE_EVENTS[next.primaryEvent];
+  const mult = getTrainingMultiplier(next);
+  const t = BALANCE.training;
+  const fatiguePerkMult = next.activePerks?.includes('parka-zen') ? 0.85 : 1.0;
+  const taperPerkMult = next.activePerks?.includes('dynamo-grit') ? 1.12 : 1.0;
+
+  const addStroke = (stroke: StrokeId, amt: number) => {
+    next.strokeRatings[stroke] = clamp(
+      next.strokeRatings[stroke] + amt,
+      40,
+      BALANCE.maxStat
+    );
+  };
+
+  if (focus === 'yardage') {
+    next.endurance = clamp(
+      next.endurance + t.yardage.endurance * mult.endurance,
+      40,
+      BALANCE.maxStat
+    );
+    addStroke(ev.primaryStroke, t.yardage.strokePrimary);
+    addStroke('freestyle', t.yardage.strokeSecondary);
+    if (next.primaryEvent === '200-im') {
+      addStroke('breaststroke', 1.4);
+      addStroke('butterfly', 1.2);
+    }
+    next.fatigue = clamp(next.fatigue + t.yardage.fatigue * fatiguePerkMult, 0, 100);
+    next.fitnessBank = clamp(next.fitnessBank + t.yardage.fitnessBank, 0, 100);
+    next.taperBonus = clamp(next.taperBonus + t.yardage.taperDelta, 0, 100);
+    next.gpa = clamp(next.gpa + t.yardage.gpaDelta, 2.0, BALANCE.maxGpa);
+    pushLog(next, `Grinded yardage block: +Endurance, +${ev.shortLabel} (Fatigue ${Math.round(next.fatigue)})`, 'good');
+  } else if (focus === 'power') {
+    next.speed = clamp(
+      next.speed + t.power.speed * mult.speed,
+      40,
+      BALANCE.maxStat
+    );
+    addStroke(ev.primaryStroke, t.power.strokePrimary);
+    addStroke('butterfly', t.power.strokeSecondary);
+    next.fatigue = clamp(next.fatigue + t.power.fatigue * fatiguePerkMult, 0, 100);
+    next.fitnessBank = clamp(next.fitnessBank + t.power.fitnessBank, 0, 100);
+    next.taperBonus = clamp(next.taperBonus + t.power.taperDelta, 0, 100);
+    next.gpa = clamp(next.gpa + t.power.gpaDelta, 2.0, BALANCE.maxGpa);
+    pushLog(next, `Crushed sprint parachutes: +Speed, +Power (Fatigue ${Math.round(next.fatigue)})`, 'good');
+  } else if (focus === 'underwaters') {
+    next.underwaters = clamp(
+      next.underwaters + t.underwaters.underwaters * mult.underwaters,
+      40,
+      BALANCE.maxStat
+    );
+    next.composure = clamp(
+      next.composure + t.underwaters.composure * mult.composure,
+      40,
+      BALANCE.maxStat
+    );
+    addStroke(ev.primaryStroke, t.underwaters.strokePrimary);
+    next.fatigue = clamp(next.fatigue + t.underwaters.fatigue * fatiguePerkMult, 0, 100);
+    next.fitnessBank = clamp(next.fitnessBank + t.underwaters.fitnessBank, 0, 100);
+    next.taperBonus = clamp(next.taperBonus + t.underwaters.taperDelta, 0, 100);
+    pushLog(next, 'Drilled 15m breakouts & flip turns: +Underwaters, +Composure!', 'good');
+  } else if (focus === 'taper') {
+    const converted = next.fitnessBank * t.taper.taperFromFitnessRatio;
+    const gain = (t.taper.taperGainBase + converted * 0.45 + mult.taperAdd) * taperPerkMult;
+    next.taperBonus = clamp(next.taperBonus + gain, 0, 100);
+    next.fitnessBank = Math.max(0, next.fitnessBank * 0.45);
+    next.fatigue = clamp(next.fatigue + t.taper.fatigue, 0, 100);
+    next.composure = clamp(
+      next.composure + t.taper.composure * mult.composure,
+      40,
+      BALANCE.maxStat
+    );
+    next.gpa = clamp(next.gpa + t.taper.gpaDelta, 2.0, BALANCE.maxGpa);
+    pushLog(
+      next,
+      `Taper & rest dialed in: Taper Peak ${Math.round(next.taperBonus)}% • Fatigue ${Math.round(next.fatigue)}`,
+      'accent'
+    );
+  } else {
+    // Academics & recharge
+    next.gpa = clamp(next.gpa + t.academics.gpaDelta, 2.0, BALANCE.maxGpa);
+    next.fatigue = clamp(next.fatigue + t.academics.fatigue, 0, 100);
+    next.composure = clamp(
+      next.composure + t.academics.composure * mult.composure,
+      40,
+      BALANCE.maxStat
+    );
+    next.taperBonus = clamp(next.taperBonus + t.academics.taperGain * taperPerkMult, 0, 100);
+    pushLog(next, `Hit the books & slept 9 hours: GPA ${next.gpa.toFixed(2)} • Fatigue ${Math.round(next.fatigue)}`, 'good');
+  }
+
+  if (next.fatigue > BALANCE.fatigue.heavyLegsThreshold) {
+    pushLog(next, '⚠ Fatigue > 75! Heavy Legs will trigger late in your next race.', 'warn');
+  }
+
+  next.trainingTurnsLeft = Math.max(0, next.trainingTurnsLeft - 1);
+
+  // Brief auto-simulated dual-meet recap when 1 turn left
+  if (next.trainingTurnsLeft === 1 && next.act <= 3) {
+    const dualTime = computeProjectedScyTime(next, next.primaryEvent);
+    const fmt = `${Math.floor(dualTime / 60) > 0 ? `${Math.floor(dualTime / 60)}:` : ''}${(
+      dualTime % 60
+    )
+      .toFixed(2)
+      .padStart(Math.floor(dualTime / 60) > 0 ? 5 : 4, '0')}`;
+    next.lastDualRecap = `Dual meet check-in (${PLAYABLE_EVENTS[next.primaryEvent].shortLabel}): projected ${fmt} SCY`;
+  } else {
+    next.lastDualRecap = null;
+  }
+
+  // Trigger a personalized BitLife story card ~55% of training turns
+  // (guaranteed at least 1 event per meet cycle so the floating stat pop shines cleanly!)
+  if (!next.activeEvent) {
+    const roll = ((next.createdAt + next.meetOrder * 97 + next.trainingTurnsLeft * 53 + next.seenEventIds.length * 19) % 100) / 100;
+    const mustFire = next.eventsThisMeet === 0 && next.trainingTurnsLeft === 0;
+    if (mustFire || roll < 0.55) {
+      const evCard = pickNextStoryEvent({
+        act: next.act,
+        seenIds: next.seenEventIds,
+        committedCollegeId: next.committedCollegeId,
+        branch: next.nationalBranch,
+        seed: next.createdAt + next.meetOrder * 31 + next.seenEventIds.length * 17,
+      });
+      if (evCard) {
+        next.activeEvent = evCard;
+        next.eventsThisMeet += 1;
+      }
+    }
+  }
+
+  checkNewlyPassedFamily(next);
+  return next;
+}
+
+export function applyEventChoice(
+  prev: CareerState,
+  choiceIndex: number
+): CareerState {
+  const card = prev.activeEvent;
+  if (!card) return prev;
+  const choice = card.choices[choiceIndex] ?? card.choices[0];
+  const ef = choice.effect;
+
+  const next: CareerState = {
+    ...prev,
+    strokeRatings: { ...prev.strokeRatings },
+    seenEventIds: [...prev.seenEventIds, card.id],
+    activeEvent: null,
+    log: [...prev.log],
+  };
+
+  if (ef.speed) next.speed = clamp(next.speed + ef.speed, 40, BALANCE.maxStat);
+  if (ef.endurance) next.endurance = clamp(next.endurance + ef.endurance, 40, BALANCE.maxStat);
+  if (ef.underwaters) next.underwaters = clamp(next.underwaters + ef.underwaters, 40, BALANCE.maxStat);
+  if (ef.composure) next.composure = clamp(next.composure + ef.composure, 40, BALANCE.maxStat);
+  if (ef.gpa) next.gpa = clamp(next.gpa + ef.gpa, 2.0, BALANCE.maxGpa);
+  if (ef.fatigue) next.fatigue = clamp(next.fatigue + ef.fatigue, 0, 100);
+  if (ef.taperBonus) next.taperBonus = clamp(next.taperBonus + ef.taperBonus, 0, 100);
+  if (ef.fitnessBank) next.fitnessBank = clamp(next.fitnessBank + ef.fitnessBank, 0, 100);
+  if (ef.powerPtsBonus) next.powerPtsBonus = (next.powerPtsBonus ?? 0) + ef.powerPtsBonus;
+  if (ef.stroke) {
+    next.strokeRatings[ef.stroke.id] = clamp(
+      next.strokeRatings[ef.stroke.id] + ef.stroke.delta,
+      40,
+      BALANCE.maxStat
+    );
+  }
+  if (ef.strokeAll) {
+    (['backstroke', 'freestyle', 'butterfly', 'breaststroke'] as StrokeId[]).forEach((s) => {
+      next.strokeRatings[s] = clamp(next.strokeRatings[s] + ef.strokeAll!, 40, BALANCE.maxStat);
+    });
+  }
+
+  pushLog(next, `${card.icon} ${ef.resultText}`, 'accent');
+  checkNewlyPassedFamily(next);
+  return next;
+}
+
+export function clearFamilyToast(prev: CareerState): CareerState {
+  if (!prev.pendingFamilyToast) return prev;
+  return { ...prev, pendingFamilyToast: null };
+}
+
+export function switchPrimaryEvent(
+  prev: CareerState,
+  eventId: PlayableEventId
+): CareerState {
+  if (prev.primaryEvent === eventId) return prev;
+  const next: CareerState = {
+    ...prev,
+    primaryEvent: eventId,
+    log: [...prev.log],
+  };
+  pushLog(next, `Switched focus event to ${PLAYABLE_EVENTS[eventId].label}.`, 'neutral');
+  return next;
+}
+
+/**
+ * Computes the benchmark leader time for a given meet & event
+ * (interpolates smoothly between Age-14 baseline and Olympic Gold!).
+ */
+export function getMeetLeaderTargetSec(
+  meet: MeetDefinition,
+  eventId: PlayableEventId
+): number {
+  const ev = PLAYABLE_EVENTS[eventId];
+  const baseScy = ev.baselineScySec;
+  const goldScy = ev.olympicGoldScySec;
+  const scyLeader = baseScy - (baseScy - goldScy) * meet.difficultyFactor;
+  if (meet.course === 'LCM') {
+    return Number((scyLeader * ev.lcmFactor).toFixed(2));
+  }
+  return Number(scyLeader.toFixed(2));
+}
+
+export function buildRaceConfigForMeet(career: CareerState): RaceConfig {
+  const meet = getCurrentMeet(career);
+  const activeEventId =
+    meet.order === 13 && career.olympicSchedule.length > 0
+      ? career.olympicSchedule[career.olympicEventIndex] ?? career.primaryEvent
+      : career.primaryEvent;
+  const ev = PLAYABLE_EVENTS[activeEventId];
+  const theme = getActiveTheme(career);
+  const college: CollegeDef | null = getCollegeById(career.committedCollegeId);
+
+  const playerTargetSec = computeProjectedCourseTime(
+    career,
+    activeEventId,
+    meet.course
+  );
+  const leaderTargetSec = getMeetLeaderTargetSec(meet, activeEventId);
+
+  const stats: SwimmerStats = {
+    speed: career.speed,
+    endurance: career.endurance,
+    underwaters: career.underwaters,
+    composure: career.composure,
+    strokeRatings: { ...career.strokeRatings },
+  };
+
+  // Real stamina carry-over for Multi-Event Olympic Gauntlet (100 | 95→78 | 90→70→52)!
+  let startingStamina = 100;
+  if (meet.order === 13 && career.olympicSchedule.length > 0) {
+    const count = Math.min(3, Math.max(1, career.olympicSchedule.length)) as 1 | 2 | 3;
+    const energies = BALANCE.olympics.scheduleEnergyByCount[count];
+    startingStamina = energies[career.olympicEventIndex] ?? 70;
+  }
+
+  const gearFx = getEquippedSuitEffects(
+    career.equippedSuitId ?? 'dynamo-brief',
+    career.unlockedGear ?? ['dynamo-brief']
+  );
+
+  return {
+    id: `${meet.id}-${activeEventId}-${career.olympicEventIndex}`,
+    title: meet.name,
+    subtitle: `${meet.ageLabel} • ${meet.venue}`,
+    eventLabel: `${ev.label} (${meet.course})`,
+    distanceYards: ev.distanceYards,
+    strokeProfile: ev.strokeProfile,
+    poolCourse: meet.course,
+    visualLengths: ev.visualLengths,
+    gameplayTargetSec: ev.gameplayTargetSec,
+    playerTargetTimeSec: playerTargetSec,
+    yardsPerVisualLength: ev.yardsPerVisualLength,
+    playerName: 'Thomas Halligan',
+    playerTeam: getTeamTagForCareer(career),
+    playerCapColor: theme.capColor,
+    playerSuitColor: theme.suitColor,
+    playerAccentColor: theme.accent,
+    playerLaneNumber: meet.playerLaneNumber,
+    laneCount: meet.laneCount,
+    stats,
+    fatigue: career.fatigue,
+    taperBonus: career.taperBonus,
+    startingStamina,
+    goldTurnBoostMult: career.activePerks?.includes('bowman-underwaters') ? 1.15 : 1.0,
+    staminaRecoveryMult: career.activePerks?.includes('uncle-tim-mindset') ? 1.12 : 1.0,
+    startBoostMult: gearFx.startBoostMult,
+    hasMirroredGoggles: gearFx.hasMirroredGoggles,
+    suitVisualTier: gearFx.suitVisualTier,
+    rivals: buildRivalsForMeet(meet, activeEventId, leaderTargetSec, college),
+    seed: career.createdAt + career.meetOrder * 997 + career.olympicEventIndex * 131,
+  };
+}
+
+function unlockGearItem(state: CareerState, gearId: GearId): void {
+  if (!state.unlockedGear) state.unlockedGear = ['dynamo-brief'];
+  if (state.unlockedGear.includes(gearId)) return;
+  state.unlockedGear = [...state.unlockedGear, gearId];
+  const item = getGearById(gearId);
+  if (item.slot === 'suit') {
+    state.equippedSuitId = gearId;
+  }
+  state.pendingGearToast = `${item.icon} UNLOCKED: ${item.name.toUpperCase()}!`;
+  pushLog(state, `${item.icon} Unlocked ${item.name} (${item.bonusLabel})!`, 'accent');
+}
+
+export function equipSuit(prev: CareerState, suitId: GearId): CareerState {
+  if (!prev.unlockedGear.includes(suitId)) return prev;
+  return { ...prev, equippedSuitId: suitId };
+}
+
+export function clearGearToast(prev: CareerState): CareerState {
+  if (!prev.pendingGearToast) return prev;
+  return { ...prev, pendingGearToast: null };
+}
+
+export function buildDynamo400MedleyRelaySpec(career: CareerState): RelaySpec {
+  const theme = getActiveTheme(career);
+  const leadoffProj = computeProjectedScyTime(career, '100-bk');
+  const gearFx = getEquippedSuitEffects(career.equippedSuitId, career.unlockedGear);
+  return {
+    id: 'dynamo-400mr',
+    title: 'Dynamo 400 Medley Relay',
+    subtitle: 'Avenge the real-life 0.28s loss to SwimAtlanta!',
+    ourTeam: 'DYNA',
+    rivalTeam: 'SA',
+    course: 'SCY',
+    leadoffConfig: {
+      id: 'relay-dynamo-leadoff',
+      title: 'Dynamo 400 MR — Leadoff',
+      subtitle: 'Leg 1/4: Thomas vs. Parker Wheeler',
+      eventLabel: '100 Back Leadoff (SCY)',
+      distanceYards: 100,
+      strokeProfile: 'backstroke',
+      poolCourse: 'SCY',
+      visualLengths: 2,
+      gameplayTargetSec: 14.5,
+      playerTargetTimeSec: leadoffProj,
+      yardsPerVisualLength: 50,
+      playerName: 'Thomas Halligan',
+      playerTeam: 'DYNA',
+      playerCapColor: theme.capColor,
+      playerSuitColor: theme.suitColor,
+      playerAccentColor: theme.accent,
+      playerLaneNumber: 4,
+      laneCount: 6,
+      stats: {
+        speed: career.speed,
+        endurance: career.endurance,
+        underwaters: career.underwaters,
+        composure: career.composure,
+        strokeRatings: { ...career.strokeRatings },
+      },
+      fatigue: career.fatigue,
+      taperBonus: career.taperBonus,
+      startBoostMult: gearFx.startBoostMult,
+      hasMirroredGoggles: gearFx.hasMirroredGoggles,
+      suitVisualTier: gearFx.suitVisualTier,
+      rivals: [
+        { id: 'sa-pw', name: 'Parker Wheeler', shortName: 'Parker W.', team: 'SA', capColor: '#EF4444', suitColor: '#0F172A', targetTimeSec: Number((leadoffProj + 0.12).toFixed(2)), pacing: 'frontHalf', laneNumber: 3, isMainRival: true },
+        { id: 'rl-1', name: 'Tyler Lyu', shortName: 'T. Lyu', team: 'SA', capColor: '#B91C1C', suitColor: '#1E293B', targetTimeSec: Number((leadoffProj + 1.4).toFixed(2)), pacing: 'even', laneNumber: 2 },
+        { id: 'rl-2', name: 'John Horback', shortName: 'J. Horback', team: 'SA', capColor: '#DC2626', suitColor: '#1E293B', targetTimeSec: Number((leadoffProj + 1.8).toFixed(2)), pacing: 'negative', laneNumber: 5 },
+      ],
+      seed: career.createdAt + 400,
+    },
+    legs2to4: [
+      { strokeLabel: 'BREAST', ourName: 'Johnny Kucek', ourSplitTargetSec: 63.4, rivalName: 'Tyler Lyu', rivalSplitTargetSec: 63.2 },
+      { strokeLabel: 'FLY', ourName: 'Colin Wintermeyer', ourSplitTargetSec: 58.6, rivalName: 'John Horback', rivalSplitTargetSec: 58.5 },
+      { strokeLabel: 'FREE', ourName: 'Yong King Tan', ourSplitTargetSec: 52.8, rivalName: 'Preston Wheeler', rivalSplitTargetSec: 52.7 },
+    ],
+  };
+}
+
+export function buildOlympic4x100MedleyRelaySpec(career: CareerState): RelaySpec {
+  const theme = getActiveTheme(career);
+  const isTaiwan = career.nationalBranch === 'taiwan';
+  const leadoffLcm = computeProjectedCourseTime(career, '100-bk', 'LCM');
+  const gearFx = getEquippedSuitEffects(career.equippedSuitId, career.unlockedGear);
+  return {
+    id: 'olympic-4x100mr',
+    title: isTaiwan ? 'Team Taiwan 4×100 Medley Relay' : 'Team USA 4×100 Medley Relay',
+    subtitle: 'Bonus Olympic Final! Lead off Backstroke for another medal!',
+    ourTeam: isTaiwan ? 'TWN' : 'USA',
+    rivalTeam: isTaiwan ? 'USA' : 'HUN',
+    course: 'LCM',
+    leadoffConfig: {
+      id: 'relay-olympic-leadoff',
+      title: 'Olympic 4×100 Medley Relay',
+      subtitle: 'Leg 1/4: Backstroke Leadoff',
+      eventLabel: '100 Back Leadoff (LCM)',
+      distanceYards: 100,
+      strokeProfile: 'backstroke',
+      poolCourse: 'LCM',
+      visualLengths: 2,
+      gameplayTargetSec: 15,
+      playerTargetTimeSec: leadoffLcm,
+      yardsPerVisualLength: 50,
+      playerName: 'Thomas Halligan',
+      playerTeam: isTaiwan ? 'TWN' : 'USA',
+      playerCapColor: theme.capColor,
+      playerSuitColor: theme.suitColor,
+      playerAccentColor: theme.accent,
+      playerLaneNumber: 4,
+      laneCount: 8,
+      stats: {
+        speed: career.speed,
+        endurance: career.endurance,
+        underwaters: career.underwaters,
+        composure: career.composure,
+        strokeRatings: { ...career.strokeRatings },
+      },
+      fatigue: Math.min(72, career.fatigue),
+      taperBonus: 92,
+      startBoostMult: gearFx.startBoostMult,
+      hasMirroredGoggles: gearFx.hasMirroredGoggles,
+      suitVisualTier: gearFx.suitVisualTier,
+      rivals: [
+        { id: 'oly-rl-1', name: isTaiwan ? 'Jay Litherland' : 'Hubert Kós', shortName: isTaiwan ? 'J. Litherland' : 'H. Kós', team: isTaiwan ? 'USA' : 'HUN', capColor: '#DC2626', suitColor: '#111827', targetTimeSec: 52.1, pacing: 'negative', laneNumber: 3, isMainRival: true },
+        { id: 'oly-rl-2', name: 'Pieter Coetze', shortName: 'P. Coetze', team: 'RSA', capColor: '#15803D', suitColor: '#FACC15', targetTimeSec: 52.5, pacing: 'frontHalf', laneNumber: 5 },
+        { id: 'oly-rl-3', name: 'Yohann Ndoye', shortName: 'Y. Ndoye', team: 'FRA', capColor: '#2563EB', suitColor: '#1E293B', targetTimeSec: 52.8, pacing: 'even', laneNumber: 6 },
+      ],
+      seed: career.createdAt + 4100,
+    },
+    legs2to4: isTaiwan
+      ? [
+          { strokeLabel: 'BREAST', ourName: 'Wang Hsing-Yu', ourSplitTargetSec: 59.8, rivalName: 'USA Breast', rivalSplitTargetSec: 58.6 },
+          { strokeLabel: 'FLY', ourName: 'Lin Wei-Ting', ourSplitTargetSec: 51.9, rivalName: 'USA Fly', rivalSplitTargetSec: 50.1 },
+          { strokeLabel: 'FREE', ourName: 'Chuang Mu-Lun', ourSplitTargetSec: 48.2, rivalName: 'USA Free', rivalSplitTargetSec: 46.9 },
+        ]
+      : [
+          { strokeLabel: 'BREAST', ourName: 'Nic Fink', ourSplitTargetSec: 58.6, rivalName: 'HUN Breast', rivalSplitTargetSec: 58.9 },
+          { strokeLabel: 'FLY', ourName: 'Caeleb Dressel', ourSplitTargetSec: 50.2, rivalName: 'HUN Fly', rivalSplitTargetSec: 50.4 },
+          { strokeLabel: 'FREE', ourName: 'Hunter Armstrong', ourSplitTargetSec: 47.2, rivalName: 'HUN Free', rivalSplitTargetSec: 47.3 },
+        ],
+  };
+}
+
+export function recordRelayOutcome(prev: CareerState, relayId: 'dynamo-400mr' | 'olympic-4x100mr', outcome: RelayOutcome): CareerState {
+  const next: CareerState = {
+    ...prev,
+    olympicMedals: [...prev.olympicMedals],
+    log: [...prev.log],
+  };
+  if (relayId === 'dynamo-400mr') {
+    next.dynamoRelayDone = true;
+    if (outcome.won) {
+      next.composure = clamp(next.composure + 3, 40, BALANCE.maxStat);
+      pushLog(next, '🔥 Dynamo avenged SwimAtlanta in the 400 Medley Relay!', 'accent');
+    } else {
+      pushLog(next, 'Close finish in the Dynamo 400 Medley Relay — fuel for State!', 'neutral');
+    }
+    const college = getCollegeById(next.committedCollegeId);
+    next.meetOrder = 3;
+    next.trainingTurnsLeft = getMeetForStep(3, next.nationalBranch, college).trainingTurnsBefore;
+    next.eventsThisMeet = 0;
+    next.screen = 'hub';
+    return next;
+  }
+
+  // Olympic 4x100 Medley Relay Bonus Finale!
+  next.olympicRelayDone = true;
+  const medal =
+    outcome.rank === 1 ? 'gold' : outcome.rank === 2 ? 'silver' : outcome.rank === 3 ? 'bronze' : null;
+  next.olympicMedals.push({
+    eventId: '100-bk',
+    eventLabel: '4×100 MR',
+    rank: outcome.rank,
+    officialTimeSec: outcome.ourTotalSec,
+    medal,
+  });
+  if (outcome.rank === 1) next.outcome = 'olympic-gold';
+  else if (outcome.rank <= 3 && next.outcome !== 'olympic-gold') next.outcome = 'olympic-podium';
+  pushLog(
+    next,
+    outcome.won
+      ? '🥇 OLYMPIC GOLD in the 4×100 Medley Relay!!'
+      : `🏅 Olympic 4×100 MR finish (#${outcome.rank})!`,
+    'accent'
+  );
+  next.screen = 'career-complete';
+  return next;
+}
+
+export function recordMeetResult(
+  prev: CareerState,
+  result: RaceResult
+): CareerState {
+  const meet = getCurrentMeet(prev);
+  const racedEventId =
+    meet.order === 13 && prev.olympicSchedule.length > 0
+      ? prev.olympicSchedule[prev.olympicEventIndex] ?? prev.primaryEvent
+      : prev.primaryEvent;
+  const ev = PLAYABLE_EVENTS[racedEventId];
+
+  const next: CareerState = {
+    ...prev,
+    strokeRatings: { ...prev.strokeRatings },
+    bestTimesScy: { ...prev.bestTimesScy },
+    meetHistory: [...prev.meetHistory],
+    olympicMedals: [...(prev.olympicMedals ?? [])],
+    log: [...prev.log],
+  };
+
+  // Update PR in SCY equivalent + track newly broken USA Swimming cut!
+  const scyEquiv =
+    meet.course === 'LCM' ? result.officialTimeSec / ev.lcmFactor : result.officialTimeSec;
+  const prevBest = next.bestTimesScy[racedEventId];
+  let prDropSec: number | null = null;
+  if (prevBest === undefined || scyEquiv < prevBest) {
+    if (prevBest !== undefined) {
+      prDropSec = Number((prevBest - scyEquiv).toFixed(2));
+    }
+    next.bestTimesScy[racedEventId] = Number(scyEquiv.toFixed(2));
+  }
+  const newCut = getNewlyAchievedCut(racedEventId, prevBest, scyEquiv);
+  const newCutLabel = newCut?.label ?? null;
+
+  // Auto-unlock Gear Locker upgrades by milestone!
+  next.unlockedGear = [...(prev.unlockedGear ?? ['dynamo-brief'])];
+  if (meet.order >= 1) unlockGearItem(next, 'mirrored-goggles');
+  if (newCut?.id === 'futures' || meet.act >= 2) unlockGearItem(next, 'fastskin-suit');
+  if (meet.act >= 2) unlockGearItem(next, 'dynamo-parka');
+  if (meet.act >= 3) unlockGearItem(next, 'carbon-pro-suit');
+  if (meet.order === 12 && result.rank <= BALANCE.olympics.usTrialsTopN) {
+    unlockGearItem(next, 'olympic-gold-suit');
+  }
+
+  let qualified = true;
+  let message = `Finished ${result.rank}/${result.laneCount} at ${meet.shortName}!`;
+
+  if (meet.hasJackpot && result.beatMainRival) {
+    next.jackpotWins += 1;
+    next.composure = clamp(next.composure + 3, 40, BALANCE.maxStat);
+    message = `JACKPOT SWIM! You beat ${result.mainRivalName ?? 'Luke Sandberg'}!`;
+  }
+
+  if (meet.order === 12) {
+    qualified = result.rank <= BALANCE.olympics.usTrialsTopN;
+    if (qualified) {
+      message =
+        next.nationalBranch === 'taiwan'
+          ? `Top 2 in Taiwan Trials! You're heading to the Olympics for Team Taiwan!`
+          : `YOU MADE TEAM USA!! Top 2 at U.S. Olympic Trials!`;
+    } else {
+      message = `Finished ${result.rank}/${result.laneCount} at Trials — just short of the Top 2 Olympic berth.`;
+    }
+  } else if (meet.order === 13) {
+    const medal: OlympicMedalEntry['medal'] =
+      result.rank === 1 ? 'gold' : result.rank === 2 ? 'silver' : result.rank === 3 ? 'bronze' : null;
+    next.olympicMedals.push({
+      eventId: racedEventId,
+      eventLabel: ev.shortLabel,
+      rank: result.rank,
+      officialTimeSec: result.officialTimeSec,
+      medal,
+    });
+
+    if (result.rank === 1) {
+      next.outcome = 'olympic-gold';
+      message = `🥇 OLYMPIC GOLD IN ${ev.shortLabel.toUpperCase()}!! #1 in the Halligan Family!`;
+    } else if (result.rank <= 3) {
+      if (next.outcome !== 'olympic-gold') next.outcome = 'olympic-podium';
+      message = `🏅 OLYMPIC ${result.rank === 2 ? 'SILVER' : 'BRONZE'} in ${ev.shortLabel}!`;
+    } else {
+      if (!next.outcome) next.outcome = 'olympic-finalist';
+      message = `Olympic Finalist in ${ev.shortLabel} (${result.rank}/${result.laneCount})!`;
+    }
+  }
+
+  next.meetHistory.push({
+    meetId: meet.id,
+    meetName: meet.order === 13 ? `Olympic ${ev.shortLabel}` : meet.shortName,
+    act: meet.act,
+    eventId: racedEventId,
+    eventLabel: ev.shortLabel,
+    rank: result.rank,
+    laneCount: result.laneCount,
+    officialTimeSec: result.officialTimeSec,
+    course: meet.course,
+    beatMainRival: result.beatMainRival,
+    mainRivalName: result.mainRivalName,
+    isOlympicGold: meet.order === 13 && result.rank === 1,
+    isJackpotWin: Boolean(meet.hasJackpot && result.beatMainRival),
+  });
+
+  // Post-meet recovery & small taper spend (-8% extra with Dynamo Team Parka!)
+  const gearFx = getEquippedSuitEffects(next.equippedSuitId, next.unlockedGear);
+  next.taperBonus = Math.max(12, next.taperBonus * 0.45);
+  next.fatigue = Math.max(14, next.fatigue - (16 + gearFx.postMeetFatigueSave));
+
+  next.lastMeetResult = {
+    meet,
+    eventId: racedEventId,
+    result,
+    qualified,
+    message,
+    prDropSec,
+    newCutLabel,
+  };
+  next.screen = 'meet-result';
+
+  pushLog(next, message, result.rank <= 2 ? 'accent' : 'neutral');
+  checkNewlyPassedFamily(next);
+  return next;
+}
+
+function applyActGrowth(
+  state: CareerState,
+  bonus: { speed: number; endurance: number; underwaters: number; composure: number; strokeAll: number }
+): void {
+  state.speed = clamp(state.speed + bonus.speed, 40, BALANCE.maxStat);
+  state.endurance = clamp(state.endurance + bonus.endurance, 40, BALANCE.maxStat);
+  state.underwaters = clamp(state.underwaters + bonus.underwaters, 40, BALANCE.maxStat);
+  state.composure = clamp(state.composure + bonus.composure, 40, BALANCE.maxStat);
+  (['backstroke', 'freestyle', 'butterfly', 'breaststroke'] as StrokeId[]).forEach((s) => {
+    state.strokeRatings[s] = clamp(state.strokeRatings[s] + bonus.strokeAll, 40, BALANCE.maxStat);
+  });
+}
+
+export function advanceAfterMeet(prev: CareerState): CareerState {
+  const last = prev.lastMeetResult;
+  if (!last) return { ...prev, screen: 'hub' };
+
+  const next: CareerState = {
+    ...prev,
+    strokeRatings: { ...prev.strokeRatings },
+    log: [...prev.log],
+  };
+
+  // After Meet #2 (Dynamo vs SwimAtlanta Dual) -> Playable Dynamo 400 Medley Relay!
+  if (last.meet.order === 2 && !prev.dynamoRelayDone) {
+    next.screen = 'relay-dynamo';
+    pushLog(next, 'BONUS RELAY: Dynamo 400 Medley Relay vs. SwimAtlanta!', 'accent');
+    return next;
+  }
+
+  // Multi-event Olympic Finals loop + Bonus Olympic 4x100 Medley Relay!
+  if (last.meet.order === 13) {
+    const nextIdx = prev.olympicEventIndex + 1;
+    if (nextIdx < prev.olympicSchedule.length) {
+      next.olympicEventIndex = nextIdx;
+      next.primaryEvent = prev.olympicSchedule[nextIdx];
+      next.trainingTurnsLeft = 0; // Back-to-back Olympic finals!
+      const count = Math.min(3, Math.max(1, prev.olympicSchedule.length)) as 1 | 2 | 3;
+      const nextEnergy = BALANCE.olympics.scheduleEnergyByCount[count][nextIdx] ?? 70;
+      next.fatigue = 100 - nextEnergy;
+      next.screen = 'hub';
+      return next;
+    }
+    if (!prev.olympicRelayDone) {
+      next.screen = 'relay-olympic';
+      pushLog(next, 'FINALE: Olympic 4×100 Medley Relay!', 'accent');
+      return next;
+    }
+    next.screen = 'career-complete';
+    return next;
+  }
+
+  // Trials (#12) -> Qualified opens Multi-Event Olympic Picker! Missed -> Recap!
+  if (last.meet.order === 12) {
+    if (!last.qualified) {
+      next.outcome = 'trials-miss';
+      next.screen = 'career-complete';
+      return next;
+    }
+    next.meetOrder = 13;
+    next.screen = 'olympic-schedule';
+    pushLog(next, 'Pick 1, 2, or 3 Olympic events!', 'accent');
+    return next;
+  }
+
+  // Finished Winter Juniors (#7) -> Open Top 25 Recruiting Portal!
+  if (last.meet.order === 7 && !next.committedCollegeId) {
+    next.screen = 'recruiting';
+    pushLog(next, 'Recruiting Portal open! Pick your NCAA program.', 'accent');
+    return next;
+  }
+
+  // Finished NCAA D1 (#11) -> Present Team USA vs Team Taiwan decision!
+  if (last.meet.order === 11 && !next.taiwanDecisionMade) {
+    next.screen = 'taiwan-choice';
+    pushLog(next, 'Team Taiwan sent a surprise Olympic offer!', 'accent');
+    return next;
+  }
+
+  // Advance to next milestone meet
+  const nextOrder = last.meet.order + 1;
+  next.meetOrder = nextOrder;
+  const college = getCollegeById(next.committedCollegeId);
+  const nextMeet = getMeetForStep(nextOrder, next.nationalBranch, college);
+  next.trainingTurnsLeft = nextMeet.trainingTurnsBefore;
+  next.eventsThisMeet = 0;
+
+  if (nextMeet.act !== prev.act) {
+    next.act = nextMeet.act;
+    if (nextMeet.act === 2) {
+      next.age = 15;
+      applyActGrowth(next, BALANCE.actGrowthBonus.toAct2);
+      next.pendingStageTransition = {
+        badge: 'Act 2 • High School Varsity',
+        headline: 'WELCOME TO DUNWOODY HIGH SCHOOL!',
+        subtitle: 'Wildcats Varsity • First up: Dunwoody vs. Chamblee!',
+        ctaLabel: "LET'S GO →",
+        theme: DUNWOODY_THEME,
+      };
+      next.screen = 'stage-transition';
+      pushLog(next, 'Act 2: Welcome to Dunwoody High School!', 'accent');
+      return next;
+    }
+  } else if (nextMeet.order === 5 || nextMeet.order === 6) {
+    next.age = 16;
+  } else if (nextMeet.order === 7) {
+    next.age = 17;
+  } else if (nextMeet.order === 9) {
+    next.age = 19;
+  } else if (nextMeet.order === 10) {
+    next.age = 20;
+  } else if (nextMeet.order === 11) {
+    next.age = 21;
+  }
+
+  next.screen = 'hub';
+  return next;
+}
+
+export function commitToCollege(
+  prev: CareerState,
+  collegeId: string,
+  officialVisitsTaken = 0
+): CareerState {
+  const college = getCollegeById(collegeId);
+  if (!college) return prev;
+
+  const next: CareerState = {
+    ...prev,
+    committedCollegeId: college.id,
+    act: 3,
+    age: 18,
+    meetOrder: 8,
+    trainingTurnsLeft: getMeetForStep(8, prev.nationalBranch, college).trainingTurnsBefore,
+    eventsThisMeet: 0,
+    composure: clamp(prev.composure + officialVisitsTaken, 40, BALANCE.maxStat),
+    screen: 'stage-transition',
+    pendingStageTransition: {
+      badge: `Act 3 • Committed #${college.rank}`,
+      extraPill: college.conference,
+      headline: `WELCOME TO ${college.name.toUpperCase()}!`,
+      subtitle: 'Congratulations on your commitment! First up: College Rival Dual Meet!',
+      ctaLabel: "LET'S GO →",
+      theme: college.theme,
+    },
+    strokeRatings: { ...prev.strokeRatings },
+    unlockedGear: [...(prev.unlockedGear ?? ['dynamo-brief'])],
+    log: [...prev.log],
+  };
+
+  applyActGrowth(next, BALANCE.actGrowthBonus.toAct3);
+  unlockGearItem(next, 'carbon-pro-suit');
+  next.taperBonus = clamp(next.taperBonus + college.buffs.taperBonusAdd * 0.5, 0, 100);
+  pushLog(next, `COMMITTED to #${college.rank} ${college.name}! (${college.conference})`, 'accent');
+  return next;
+}
+
+export function chooseNationalBranch(
+  prev: CareerState,
+  branch: 'usa' | 'taiwan'
+): CareerState {
+  const next: CareerState = {
+    ...prev,
+    nationalBranch: branch,
+    taiwanDecisionMade: true,
+    act: 4,
+    age: 22,
+    meetOrder: 12,
+    trainingTurnsLeft: getMeetForStep(12, branch).trainingTurnsBefore,
+    eventsThisMeet: 0,
+    screen: 'stage-transition',
+    pendingStageTransition: {
+      badge: 'Act 4 • Olympic Run',
+      headline: branch === 'taiwan' ? 'WELCOME TO TEAM TAIWAN!' : 'WELCOME TO TEAM USA!',
+      subtitle:
+        branch === 'taiwan'
+          ? 'Underdog road to the Olympic Games! (-28% funding, 100% heart)'
+          : 'Road to the Olympic Games! Top 2 at U.S. Trials punch their ticket.',
+      ctaLabel: "LET'S GO →",
+      theme: branch === 'taiwan' ? TAIWAN_THEME : TEAM_USA_THEME,
+    },
+    strokeRatings: { ...prev.strokeRatings },
+    log: [...prev.log],
+  };
+  applyActGrowth(next, BALANCE.actGrowthBonus.toAct4);
+  pushLog(
+    next,
+    branch === 'taiwan'
+      ? 'Accepted Team Taiwan offer! Underdog path to the Olympics begins.'
+      : 'Staying with Team USA! All eyes on U.S. Olympic Trials.',
+    'accent'
+  );
+  return next;
+}
+
+export function confirmOlympicSchedule(
+  prev: CareerState,
+  events: PlayableEventId[]
+): CareerState {
+  const schedule = events.slice(0, 3);
+  const count = Math.min(3, Math.max(1, schedule.length)) as 1 | 2 | 3;
+  const startEnergy = BALANCE.olympics.scheduleEnergyByCount[count][0] ?? 100;
+  return {
+    ...prev,
+    meetOrder: 13,
+    olympicSchedule: schedule,
+    olympicEventIndex: 0,
+    olympicMedals: [],
+    primaryEvent: schedule[0] ?? prev.primaryEvent,
+    trainingTurnsLeft: 0, // Straight into Olympic Finals!
+    fatigue: 100 - startEnergy,
+    taperBonus: count === 1 ? 100 : count === 2 ? 95 : 88,
+    screen: 'hub',
+    log: [...prev.log],
+  };
+}
+
+export function dismissStageTransition(prev: CareerState): CareerState {
+  return {
+    ...prev,
+    pendingStageTransition: null,
+    screen: 'hub',
+  };
+}
+
+export function saveCareerToStorage(career: CareerState): void {
+  try {
+    localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(career));
+  } catch {
+    // Ignore storage quota errors in restricted browsing modes
+  }
+}
+
+export function loadCareerFromStorage(): CareerState | null {
+  try {
+    const raw = localStorage.getItem(SAVE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CareerState;
+    if (parsed && parsed.version === 1 && typeof parsed.meetOrder === 'number') {
+      return {
+        ...parsed,
+        activePerks: Array.isArray(parsed.activePerks) ? parsed.activePerks : [],
+        seenEventIds: Array.isArray(parsed.seenEventIds) ? parsed.seenEventIds : [],
+        activeEvent: parsed.activeEvent ?? null,
+        eventsThisMeet: typeof parsed.eventsThisMeet === 'number' ? parsed.eventsThisMeet : 0,
+        powerPtsBonus: typeof parsed.powerPtsBonus === 'number' ? parsed.powerPtsBonus : 0,
+        passedFamilyIds: Array.isArray(parsed.passedFamilyIds) ? parsed.passedFamilyIds : [],
+        pendingFamilyToast: parsed.pendingFamilyToast ?? null,
+        pendingStageTransition: parsed.pendingStageTransition ?? null,
+        olympicSchedule: Array.isArray(parsed.olympicSchedule) ? parsed.olympicSchedule : [],
+        olympicEventIndex: typeof parsed.olympicEventIndex === 'number' ? parsed.olympicEventIndex : 0,
+        olympicMedals: Array.isArray(parsed.olympicMedals) ? parsed.olympicMedals : [],
+        dynamoRelayDone: Boolean(parsed.dynamoRelayDone),
+        olympicRelayDone: Boolean(parsed.olympicRelayDone),
+        unlockedGear: Array.isArray(parsed.unlockedGear) ? parsed.unlockedGear : ['dynamo-brief'],
+        equippedSuitId: parsed.equippedSuitId ?? 'dynamo-brief',
+        pendingGearToast: parsed.pendingGearToast ?? null,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearCareerStorage(): void {
+  try {
+    localStorage.removeItem(SAVE_STORAGE_KEY);
+  } catch {
+    // Ignore
+  }
+}
