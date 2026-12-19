@@ -1,8 +1,47 @@
 const MUTE_KEY = 'thomas_rtg_muted_v1';
 
+// Upbeat heroic Olympic Theme (124 BPM, bright C/F Major — Mario & Sonic London 2012 menu vibes)
+const BGM_STEP_SEC = 60 / 124 / 2; // eighth-note step (~0.242s)
+const BGM_CHORDS: number[][] = [
+  [349.23, 440.0, 523.25], // Fmaj
+  [392.0, 493.88, 587.33], // G
+  [329.63, 392.0, 493.88], // Em
+  [220.0, 329.63, 440.0],  // Am
+  [293.66, 349.23, 440.0], // Dm
+  [392.0, 493.88, 587.33], // G
+  [261.63, 329.63, 392.0], // C
+  [261.63, 329.63, 466.16], // C7 lift
+];
+const BGM_BASS: number[] = [
+  174.61, 196.0, 164.81, 110.0, 146.83, 196.0, 130.81, 130.81,
+];
+// 64 eighth-note steps (8 bars x 8 eighths), 0 = rest
+const BGM_MELODY: number[] = [
+  // Bar 1 (F): bright fanfare pickup
+  523.25, 0, 659.25, 698.46, 880.0, 0, 783.99, 698.46,
+  // Bar 2 (G): soaring lift
+  783.99, 0, 659.25, 587.33, 659.25, 0, 783.99, 0,
+  // Bar 3 (Em): heroic stride
+  783.99, 0, 987.77, 880.0, 783.99, 0, 659.25, 587.33,
+  // Bar 4 (Am): warm answer
+  659.25, 0, 523.25, 0, 440.0, 523.25, 659.25, 0,
+  // Bar 5 (Dm): bouncy momentum
+  587.33, 0, 698.46, 880.0, 783.99, 0, 698.46, 659.25,
+  // Bar 6 (G): climbing brass
+  587.33, 0, 659.25, 783.99, 987.77, 0, 880.0, 783.99,
+  // Bar 7 (C): triumphant stadium arrival
+  1046.5, 0, 987.77, 880.0, 783.99, 0, 659.25, 783.99,
+  // Bar 8 (C7): upbeat turnaround
+  880.0, 0, 783.99, 0, 659.25, 587.33, 523.25, 0,
+];
+
 class SwimAudioEngine {
   private ctx: AudioContext | null = null;
   private masterOut: AudioNode | null = null;
+  private bgmGain: GainNode | null = null;
+  private bgmTimer: number | null = null;
+  private bgmStep: number = 0;
+  private bgmMode: 'menu' | 'race' = 'menu';
   private noiseBuffer: AudioBuffer | null = null;
   private roarGain: GainNode | null = null;
   private roarSrc: AudioBufferSourceNode | null = null;
@@ -30,6 +69,13 @@ class SwimAudioEngine {
     window.addEventListener('touchstart', onGesture, { passive: true, capture: true });
     window.addEventListener('pointerdown', onGesture, { passive: true, capture: true });
     window.addEventListener('keydown', onGesture, { passive: true, capture: true });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        this.stopBgmLoop();
+      } else if (this.userUnlocked && !this.muted) {
+        this.startBgmLoop();
+      }
+    });
   }
 
   public isMuted(): boolean {
@@ -38,11 +84,28 @@ class SwimAudioEngine {
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
-    if (muted) this.stopCrowdRoar();
+    if (muted) {
+      this.stopCrowdRoar();
+      this.stopBgmLoop();
+    } else if (this.userUnlocked) {
+      this.unlock();
+      this.startBgmLoop();
+    }
     try {
       localStorage.setItem(MUTE_KEY, muted ? '1' : '0');
     } catch {
       // Ignore storage errors
+    }
+  }
+
+  /** Smoothly duck background music during live races so start horns & splashes pop cleanly */
+  public setMusicMode(mode: 'menu' | 'race'): void {
+    this.bgmMode = mode;
+    if (this.ctx && this.bgmGain && this.ctx.state === 'running') {
+      const now = this.ctx.currentTime;
+      const target = mode === 'race' ? 0.14 : 0.42;
+      this.bgmGain.gain.cancelScheduledValues(now);
+      this.bgmGain.gain.setTargetAtTime(target, now, 0.25);
     }
   }
 
@@ -86,6 +149,11 @@ class SwimAudioEngine {
         gain.connect(limiter);
         limiter.connect(this.ctx.destination);
         this.masterOut = gain;
+
+        const bgm = this.ctx.createGain();
+        bgm.gain.value = this.bgmMode === 'race' ? 0.14 : 0.42;
+        bgm.connect(gain);
+        this.bgmGain = bgm;
       }
 
       // iOS can enter 'suspended' OR 'interrupted' after backgrounding/locking
@@ -109,8 +177,133 @@ class SwimAudioEngine {
         }
         this.noiseBuffer = buf;
       }
+
+      this.startBgmLoop();
     } catch {
       // Gracefully fail if Web Audio unavailable
+    }
+  }
+
+  private startBgmLoop(): void {
+    if (this.bgmTimer !== null || this.muted || !this.userUnlocked || typeof window === 'undefined') return;
+    this.bgmTimer = window.setInterval(() => {
+      this.playBgmStep();
+    }, Math.round(BGM_STEP_SEC * 1000));
+  }
+
+  private stopBgmLoop(): void {
+    if (this.bgmTimer !== null) {
+      window.clearInterval(this.bgmTimer);
+      this.bgmTimer = null;
+    }
+  }
+
+  private playBgmStep(): void {
+    const ctx = this.ready();
+    if (!ctx || !this.bgmGain || document.hidden) return;
+    const step = this.bgmStep % 64;
+    this.bgmStep = (this.bgmStep + 1) % 64;
+    const now = ctx.currentTime + 0.02;
+    const bar = Math.floor(step / 8);
+    const beatInBar = step % 8;
+
+    // 1. Warm Olympic string/brass pad chord at the start of each bar
+    if (beatInBar === 0) {
+      const chord = BGM_CHORDS[bar];
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(920, now);
+      filter.connect(this.bgmGain);
+      const dur = BGM_STEP_SEC * 7.6;
+      chord.forEach((freq) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.028, now + 0.14);
+        g.gain.setValueAtTime(0.024, now + dur - 0.25);
+        g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        osc.connect(g);
+        g.connect(filter);
+        osc.start(now);
+        osc.stop(now + dur + 0.04);
+      });
+    }
+
+    // 2. Bouncy upbeat Wii-sports bass groove (steps 0, 3, 4, 6)
+    if (beatInBar === 0 || beatInBar === 3 || beatInBar === 4 || beatInBar === 6) {
+      const root = BGM_BASS[bar];
+      const freq = beatInBar === 4 ? root * 1.5 : root;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.055, now + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, now + BGM_STEP_SEC * 0.9);
+      osc.connect(g);
+      g.connect(this.bgmGain);
+      osc.start(now);
+      osc.stop(now + BGM_STEP_SEC);
+    }
+
+    // 3. Heroic Olympic brass/marimba lead melody
+    const leadFreq = BGM_MELODY[step];
+    if (leadFreq > 0) {
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(2200, now);
+      filter.frequency.exponentialRampToValueAtTime(1150, now + BGM_STEP_SEC * 1.5);
+      filter.connect(this.bgmGain);
+
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc1.type = 'triangle';
+      osc2.type = 'sawtooth';
+      osc1.frequency.setValueAtTime(leadFreq, now);
+      osc2.frequency.setValueAtTime(leadFreq * 1.003, now);
+      const dur = BGM_MELODY[(step + 1) % 64] === 0 ? BGM_STEP_SEC * 1.75 : BGM_STEP_SEC * 0.88;
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.042, now + 0.018);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      osc1.connect(g);
+      osc2.connect(g);
+      g.connect(filter);
+      osc1.start(now);
+      osc2.start(now);
+      osc1.stop(now + dur + 0.03);
+      osc2.stop(now + dur + 0.03);
+    }
+
+    // 4. Light stadium percussion pulse (soft kick on 1 & 3, crisp off-beat shaker)
+    if (beatInBar === 0 || beatInBar === 4) {
+      const kick = ctx.createOscillator();
+      const kg = ctx.createGain();
+      kick.type = 'sine';
+      kick.frequency.setValueAtTime(125, now);
+      kick.frequency.exponentialRampToValueAtTime(48, now + 0.09);
+      kg.gain.setValueAtTime(0.055, now);
+      kg.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+      kick.connect(kg);
+      kg.connect(this.bgmGain);
+      kick.start(now);
+      kick.stop(now + 0.11);
+    } else if (beatInBar % 2 === 1 && this.noiseBuffer) {
+      const hat = ctx.createBufferSource();
+      hat.buffer = this.noiseBuffer;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(6500, now);
+      const hg = ctx.createGain();
+      hg.gain.setValueAtTime(0.014, now);
+      hg.gain.exponentialRampToValueAtTime(0.001, now + 0.038);
+      hat.connect(hp);
+      hp.connect(hg);
+      hg.connect(this.bgmGain);
+      hat.start(now);
+      hat.stop(now + 0.045);
     }
   }
 

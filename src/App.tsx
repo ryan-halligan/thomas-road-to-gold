@@ -174,6 +174,11 @@ export function App() {
       career.screen === 'relay-dynamo' ||
       career.screen === 'relay-olympic');
 
+  // Duck upbeat Olympic BGM smoothly during live races so start horns & turns stay crystal clear
+  useEffect(() => {
+    swimAudio.setMusicMode(isInActiveRace || mode === 'practice' ? 'race' : 'menu');
+  }, [isInActiveRace, mode]);
+
   const canShowHubToasts =
     mode === 'career' &&
     career !== null &&

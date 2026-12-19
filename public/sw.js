@@ -1,5 +1,5 @@
 // Lightweight Offline PWA Service Worker (B31) — scoped cleanly to './' for GitHub Pages
-const CACHE_NAME = 'thomas-rtg-v8-audio-fix';
+const CACHE_NAME = 'thomas-rtg-v8-music-1';
 
 const APP_SHELL = [
   './',
