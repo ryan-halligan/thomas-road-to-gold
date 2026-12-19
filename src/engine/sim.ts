@@ -789,7 +789,7 @@ export function buildOlympic4x100MedleyRelaySpec(career: CareerState): RelaySpec
   return {
     id: 'olympic-4x100mr',
     title: isTaiwan ? 'Team Taiwan 4×100 Medley Relay' : 'Team USA 4×100 Medley Relay',
-    subtitle: 'Bonus Olympic Final! Lead off Backstroke for another medal!',
+    subtitle: 'Brisbane 2032 Bonus Final! Lead off Backstroke for another medal!',
     ourTeam: isTaiwan ? 'TWN' : 'USA',
     rivalTeam: isTaiwan ? 'USA' : 'HUN',
     course: 'LCM',
@@ -949,8 +949,8 @@ export function recordMeetResult(
     if (qualified) {
       message =
         next.nationalBranch === 'taiwan'
-          ? `Top 2 in Taiwan Trials! You're heading to the Olympics for Team Taiwan!`
-          : `YOU MADE TEAM USA!! Top 2 at U.S. Olympic Trials!`;
+          ? `Top 2 in Taiwan Trials! You're heading to Brisbane 2032 for Team Taiwan!`
+          : `YOU MADE TEAM USA!! Heading to Brisbane 2032!`;
     } else {
       message = `Finished ${result.rank}/${result.laneCount} at Trials — just short of the Top 2 Olympic berth.`;
     }
@@ -967,13 +967,13 @@ export function recordMeetResult(
 
     if (result.rank === 1) {
       next.outcome = 'olympic-gold';
-      message = `🥇 OLYMPIC GOLD IN ${ev.shortLabel.toUpperCase()}!! #1 in the Halligan Family!`;
+      message = `🥇 BRISBANE 2032 GOLD IN ${ev.shortLabel.toUpperCase()}!! #1 in the Halligan Family!`;
     } else if (result.rank <= 3) {
       if (next.outcome !== 'olympic-gold') next.outcome = 'olympic-podium';
-      message = `🏅 OLYMPIC ${result.rank === 2 ? 'SILVER' : 'BRONZE'} in ${ev.shortLabel}!`;
+      message = `🏅 BRISBANE 2032 ${result.rank === 2 ? 'SILVER' : 'BRONZE'} in ${ev.shortLabel}!`;
     } else {
       if (!next.outcome) next.outcome = 'olympic-finalist';
-      message = `Olympic Finalist in ${ev.shortLabel} (${result.rank}/${result.laneCount})!`;
+      message = `Brisbane 2032 Finalist in ${ev.shortLabel} (${result.rank}/${result.laneCount})!`;
     }
   }
 
@@ -1121,12 +1121,8 @@ export function advanceAfterMeet(prev: CareerState): CareerState {
     next.age = 16;
   } else if (nextMeet.order === 7) {
     next.age = 17;
-  } else if (nextMeet.order === 9) {
+  } else if (nextMeet.order === 9 || nextMeet.order === 10 || nextMeet.order === 11) {
     next.age = 19;
-  } else if (nextMeet.order === 10) {
-    next.age = 20;
-  } else if (nextMeet.order === 11) {
-    next.age = 21;
   }
 
   next.screen = 'hub';
@@ -1180,7 +1176,7 @@ export function chooseNationalBranch(
     nationalBranch: branch,
     taiwanDecisionMade: true,
     act: 4,
-    age: 22,
+    age: 19,
     meetOrder: 12,
     trainingTurnsLeft: getMeetForStep(12, branch).trainingTurnsBefore,
     eventsThisMeet: 0,
@@ -1190,8 +1186,8 @@ export function chooseNationalBranch(
       headline: branch === 'taiwan' ? 'WELCOME TO TEAM TAIWAN!' : 'WELCOME TO TEAM USA!',
       subtitle:
         branch === 'taiwan'
-          ? 'Underdog road to the Olympic Games! (-28% funding, 100% heart)'
-          : 'Road to the Olympic Games! Top 2 at U.S. Trials punch their ticket.',
+          ? 'Underdog road to Brisbane 2032! (-28% funding, 100% heart)'
+          : 'Road to Brisbane 2032! Top 2 at U.S. Trials punch their ticket.',
       ctaLabel: "LET'S GO →",
       theme: branch === 'taiwan' ? TAIWAN_THEME : TEAM_USA_THEME,
     },
@@ -1219,6 +1215,7 @@ export function confirmOlympicSchedule(
   return {
     ...prev,
     meetOrder: 13,
+    age: 20, // Brisbane 2032 Olympic Games (Aug 16, 2012 -> Age 20!)
     olympicSchedule: schedule,
     olympicEventIndex: 0,
     olympicMedals: [],

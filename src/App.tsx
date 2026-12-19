@@ -7,6 +7,7 @@ import { GearLockerModal } from './components/GearLockerModal';
 import { IntroSequence } from './components/IntroSequence';
 import { LegacyShopModal } from './components/LegacyShopModal';
 import { OlympicScheduleModal } from './components/OlympicScheduleModal';
+import { OlympicWalkoutModal } from './components/OlympicWalkoutModal';
 import { PoolCanvas } from './components/PoolCanvas';
 import { PortraitAvatar } from './components/PortraitAvatar';
 import { RaceResultsModal } from './components/RaceResultsModal';
@@ -96,6 +97,9 @@ export function App() {
   const [showStatsModal, setShowStatsModal] = useState(false);
   const [showGearModal, setShowGearModal] = useState(false);
   const [showLegacyShop, setShowLegacyShop] = useState(false);
+  const [showWalkout, setShowWalkout] = useState(false);
+  const [showRelayWalkout, setShowRelayWalkout] = useState(false);
+  const [walkoutRelayDone, setWalkoutRelayDone] = useState(false);
   const [delayedEventVisible, setDelayedEventVisible] = useState(false);
   const [runPointsAwarded, setRunPointsAwarded] = useState<number | null>(null);
   const recordedRunIdRef = useRef<number | null>(null);
@@ -269,8 +273,17 @@ export function App() {
     const cfg = buildRaceConfigForMeet(career);
     raceStateRef.current = createRaceState(cfg);
     setRaceVersion((v) => v + 1);
+    if (career.meetOrder === 13) {
+      setShowWalkout(true);
+      return;
+    }
     setCareer((prev) => (prev ? { ...prev, screen: 'racing' } : prev));
   }, [career]);
+
+  const handleWalkOutComplete = useCallback(() => {
+    setShowWalkout(false);
+    setCareer((prev) => (prev ? { ...prev, screen: 'racing' } : prev));
+  }, []);
 
   const handleRaceFinish = useCallback(
     (finishedState: RaceState) => {
@@ -309,6 +322,16 @@ export function App() {
   const handleEquipSuit = useCallback((suitId: GearId) => {
     setCareer((prev) => (prev ? equipSuit(prev, suitId) : prev));
   }, []);
+
+  // Trigger Olympic 4x100 Medley Relay walkout automatically once when entering relay-olympic
+  useEffect(() => {
+    if (career?.screen === 'relay-olympic' && !walkoutRelayDone) {
+      setShowRelayWalkout(true);
+    } else if (career?.screen !== 'relay-olympic') {
+      setShowRelayWalkout(false);
+      setWalkoutRelayDone(false);
+    }
+  }, [career?.screen, walkoutRelayDone]);
 
   const handleRelayComplete = useCallback(
     (relayId: 'dynamo-400mr' | 'olympic-4x100mr', outcome: RelayOutcome) => {
@@ -619,12 +642,21 @@ export function App() {
       >
         <div className="max-w-4xl mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <PortraitAvatar
-              portraitKey={theme.portraitKey}
-              alt={`Thomas Halligan - ${theme.name}`}
-              borderColor={theme.accent}
-              className="w-8 h-8 sm:w-9 sm:h-9"
-            />
+            {/* PRIORITY 1: Always-visible unmistakable AGE badge top-left! */}
+            <div className="relative shrink-0">
+              <PortraitAvatar
+                portraitKey={theme.portraitKey}
+                alt={`Thomas Halligan - ${theme.name}`}
+                borderColor={theme.accent}
+                className="w-9 h-9 sm:w-10 sm:h-10"
+              />
+              <span
+                className="omega-digits absolute -top-1 -left-1 px-1.5 py-0.5 rounded-full text-[8px] sm:text-[9px] font-black uppercase leading-none shadow-md border border-black/50"
+                style={{ backgroundColor: theme.accent, color: theme.accentText }}
+              >
+                AGE {career.age}
+              </span>
+            </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <h1 className="text-xs sm:text-sm font-black text-white truncate">
@@ -638,7 +670,7 @@ export function App() {
                 </span>
               </div>
               <div className="text-[10px] font-bold uppercase tracking-wider text-white/80 truncate omega-digits">
-                {powerPts}p • GPA {career.gpa.toFixed(2)}
+                AGE {career.age} • {powerPts}p • GPA {career.gpa.toFixed(2)}
               </div>
             </div>
           </div>
@@ -833,15 +865,15 @@ export function App() {
               className="text-[11px] font-black uppercase tracking-[0.24em]"
               style={{ color: theme.accent }}
             >
-              Career Complete • {career.nationalBranch === 'taiwan' ? 'Team Taiwan' : 'Team USA'}
+              Brisbane 2032 • {career.nationalBranch === 'taiwan' ? 'Team Taiwan' : 'Team USA'}
             </div>
             <h2 className="text-3xl font-black text-white mt-1">
               {career.outcome === 'olympic-gold'
-                ? '🥇 OLYMPIC GOLD!'
+                ? '🥇 BRISBANE 2032 GOLD!'
                 : career.outcome === 'olympic-podium'
-                  ? '🏅 OLYMPIC MEDALIST!'
+                  ? '🏅 BRISBANE 2032 MEDALIST!'
                   : career.outcome === 'olympic-finalist'
-                    ? 'OLYMPIC FINALIST'
+                    ? 'BRISBANE 2032 FINALIST'
                     : 'TRIALS FINALIST'}
             </h2>
             {runPointsAwarded !== null && (
@@ -989,12 +1021,32 @@ export function App() {
         />
       )}
 
-      {/* PLAYABLE OLYMPIC 4x100 MEDLEY RELAY FINALE */}
-      {career.screen === 'relay-olympic' && (
-        <RelayModal
-          spec={buildOlympic4x100MedleyRelaySpec(career)}
+      {/* PLAYABLE OLYMPIC 4x100 MEDLEY RELAY FINALE (with NBC-style Walkout!) */}
+      {career.screen === 'relay-olympic' &&
+        (showRelayWalkout ? (
+          <OlympicWalkoutModal
+            config={buildOlympic4x100MedleyRelaySpec(career).leadoffConfig}
+            theme={theme}
+            isRelay
+            onWalkOut={() => {
+              setShowRelayWalkout(false);
+              setWalkoutRelayDone(true);
+            }}
+          />
+        ) : (
+          <RelayModal
+            spec={buildOlympic4x100MedleyRelaySpec(career)}
+            theme={theme}
+            onComplete={(out) => handleRelayComplete('olympic-4x100mr', out)}
+          />
+        ))}
+
+      {/* BRISBANE 2032 INDIVIDUAL OLYMPIC FINAL WALKOUT */}
+      {showWalkout && (
+        <OlympicWalkoutModal
+          config={raceStateRef.current.config}
           theme={theme}
-          onComplete={(out) => handleRelayComplete('olympic-4x100mr', out)}
+          onWalkOut={handleWalkOutComplete}
         />
       )}
 

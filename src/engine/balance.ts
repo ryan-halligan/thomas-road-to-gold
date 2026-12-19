@@ -72,48 +72,48 @@ export const BALANCE = {
     act4: 2,
   },
 
-  /** Per-session training deltas (tuned for true ~4–8 run roguelite Gold curve) */
+  /** Per-session training deltas (Goldilocks ~3–5 run roguelite Gold curve) */
   training: {
     yardage: {
-      endurance: 3.1,
-      strokePrimary: 1.5,
-      strokeSecondary: 0.7,
-      fatigue: 21,
-      taperDelta: -11,
-      gpaDelta: -0.02,
-      fitnessBank: 6,
-    },
-    power: {
-      speed: 3.1,
-      strokePrimary: 1.7,
-      strokeSecondary: 0.6,
-      fatigue: 24,
-      taperDelta: -13,
+      endurance: 3.6,
+      strokePrimary: 1.8,
+      strokeSecondary: 0.8,
+      fatigue: 19,
+      taperDelta: -10,
       gpaDelta: -0.02,
       fitnessBank: 7,
     },
+    power: {
+      speed: 3.6,
+      strokePrimary: 2.0,
+      strokeSecondary: 0.7,
+      fatigue: 22,
+      taperDelta: -12,
+      gpaDelta: -0.02,
+      fitnessBank: 8,
+    },
     underwaters: {
-      underwaters: 3.5,
-      composure: 1.6,
-      strokePrimary: 1.2,
-      fatigue: 15,
-      taperDelta: -6,
+      underwaters: 4.0,
+      composure: 1.9,
+      strokePrimary: 1.4,
+      fatigue: 13,
+      taperDelta: -5,
       gpaDelta: 0.0,
-      fitnessBank: 4,
+      fitnessBank: 5,
     },
     taper: {
       /** Rest converts banked fitness into Taper Peak! */
-      fatigue: -29,
-      taperGainBase: 24,
-      taperFromFitnessRatio: 0.82,
-      composure: 1.5,
+      fatigue: -30,
+      taperGainBase: 26,
+      taperFromFitnessRatio: 0.85,
+      composure: 1.7,
       gpaDelta: 0.04,
     },
     academics: {
       gpaDelta: 0.16,
-      fatigue: -15,
-      composure: 1.9,
-      taperGain: 7,
+      fatigue: -16,
+      composure: 2.0,
+      taperGain: 8,
     },
   },
 
@@ -147,24 +147,23 @@ export const BALANCE = {
 
   /**
    * Deterministic time-drop weights per point gained above Age-14 baseline.
-   * Tuned so Run 1 (0 perks) is a fierce underdog fight in Act 3–4, while
-   * Legacy Perks + smart tapering + gold turns unlock Olympic Gold in ~4–8 runs!
+   * Goldilocks tuning: Act 1–2 fair on Run 1, fierce Act 3 NCAA, ~3–5 runs of perks to Gold!
    */
   progressionWeights: {
-    speedWeight: 0.11,
-    enduranceWeight: 0.095,
-    underwatersWeight: 0.085,
-    composureWeight: 0.05,
-    strokePrimaryWeight: 0.145,
+    speedWeight: 0.125,
+    enduranceWeight: 0.105,
+    underwatersWeight: 0.095,
+    composureWeight: 0.055,
+    strokePrimaryWeight: 0.165,
     /** Fraction of max 200yd drop applied to 100yd races */
     distanceScale100: 0.48,
   },
 
   /** Act advancement passive season-growth bumps (natural teenage/college growth) */
   actGrowthBonus: {
-    toAct2: { speed: 1.8, endurance: 1.8, underwaters: 1.5, composure: 1.5, strokeAll: 1.8 },
-    toAct3: { speed: 2.2, endurance: 2.2, underwaters: 1.8, composure: 1.8, strokeAll: 2.2 },
-    toAct4: { speed: 1.6, endurance: 1.6, underwaters: 1.5, composure: 1.5, strokeAll: 1.6 },
+    toAct2: { speed: 2.2, endurance: 2.2, underwaters: 1.8, composure: 1.8, strokeAll: 2.2 },
+    toAct3: { speed: 2.6, endurance: 2.6, underwaters: 2.1, composure: 2.1, strokeAll: 2.6 },
+    toAct4: { speed: 1.9, endurance: 1.9, underwaters: 1.7, composure: 1.7, strokeAll: 1.9 },
   },
 
   /** Dual-meet auto-sim reward scale */

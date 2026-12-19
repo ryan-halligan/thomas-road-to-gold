@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { swimAudio } from '../engine/audio';
-import { PortraitAvatar } from './PortraitAvatar';
 
 interface IntroSequenceProps {
   onComplete: () => void;
@@ -8,48 +7,54 @@ interface IntroSequenceProps {
 
 const SLIDES = [
   {
-    date: 'August 16, 2012',
-    badge: 'Chapter 1 • The Beginning',
-    title: 'Born Into the Halligan Dynasty',
-    body: 'Brothers, aunts, cousins, and an Uncle Tim who raced U.S. Olympic Trials in the 200 Fly. Swimming isn’t just a sport in this house—it’s family folklore.',
-    highlights: ['Halligan Bloodline', 'Atlanta, Georgia', 'Road to Gold'],
-    bg: 'from-[#062118] via-[#0A3022] to-[#04140E]',
-    accent: '#D6E800',
-    icon: '🌊',
-    portrait: 'dynamo',
-  },
-  {
-    date: 'Age 5',
-    badge: 'Chapter 2 • The Branches Gators',
+    date: 'Age 5 • The Branches Gators',
+    badge: 'Chapter 1 • The Roots',
     title: 'First Ribbons & The Alligator Sign',
-    body: 'Collecting 25m Free and 25m Back ribbons, pounding bananas on the grass, earning the Swimmer of the Week alligator yard sign—with Toby the dog cheering from the fence.',
-    highlights: ['25m Free Ribbon', '25m Back Ribbon', 'Toby Approves 🐾'],
-    bg: 'from-[#0E2F1B] via-[#1B4332] to-[#0A1F14]',
+    caption: 'Age-5 ribbons, Toby barking by the fence, and Thomas holding his Swimmer of the Week alligator yard sign.',
+    photo: './assets/intro/intro-sign.jpg',
+    bg: 'from-[#0E2F1B] via-[#1B4332] to-[#071810]',
     accent: '#FACC15',
-    icon: '🐊',
-    portrait: 'dynamo',
+    highlights: ['25m Free Ribbon', '25m Back Ribbon', 'Toby Approves 🐾'],
   },
   {
-    date: 'Age 14',
-    badge: 'Chapter 3 • Dynamo Swim Club',
-    title: '#85 in the USA • Coded For Excellence',
-    body: 'Sitting calm in the parka before every race—then locking in when you hit the water. Real verified cuts: 200 Back 1:58.01 (AAA), 100 Back 54.90 (AAA), 400 IM 4:21.91 (AAA).',
-    highlights: ['#DynaDNA', '1:58.01 200 BK', '4:21.91 400 IM'],
+    date: 'Halligan Family Tradition',
+    badge: 'Chapter 2 • The Dynasty',
+    title: 'Born Into the Halligan Pool',
+    caption: 'Poolside with Aunt Amy and all the Halligan brothers—where swimming is family folklore.',
+    photo: './assets/intro/intro-family-pool.jpg',
+    bg: 'from-[#062118] via-[#0B3226] to-[#04140E]',
+    accent: '#D6E800',
+    highlights: ['Halligan Bloodline', 'Aunt Amy (Duke)', 'The Brothers'],
+  },
+  {
+    date: 'UGA & Olympic Dreams',
+    badge: 'Chapter 3 • Inspiration',
+    title: 'Dreaming of the Olympics',
+    caption: 'The Halligan brothers in Georgia gear alongside the Litherland triplets—dreaming of the Olympic stage.',
+    photo: './assets/intro/intro-litherlands.jpg',
+    bg: 'from-[#2A0912] via-[#4A0E1B] to-[#110408]',
+    accent: '#FDE047',
+    highlights: ['Litherland Triplets', 'Olympic Inspiration', 'Future Goals'],
+  },
+  {
+    date: '1996 Olympic Pool',
+    badge: 'Chapter 4 • McAuley Aquatic Center',
+    title: 'Under the Olympic Rings',
+    caption: 'Thomas at Georgia Tech’s McAuley Aquatic Center with the Branches Gators crew, Max, and Ryan.',
+    photo: './assets/intro/intro-mcauley.jpg',
+    bg: 'from-[#081F3A] via-[#0F325C] to-[#040E1C]',
+    accent: '#FFD700',
+    highlights: ['McAuley Pool', '1996 Olympic Legacy', 'Branches Crew'],
+  },
+  {
+    date: 'Age 14 • Dynamo Swim Club',
+    badge: 'Chapter 5 • Brisbane 2032 Awaits',
+    title: 'Coded For Excellence (#DynaDNA)',
+    caption: 'Woodie B Malone Meet Day — #85 USA in the 200 Back (1:58.01 AAA). Next stop: Futures, NCAA & Brisbane 2032 Gold!',
+    photo: './assets/intro/intro-dynamo.jpg',
     bg: 'from-[#004D22] via-[#007A36] to-[#041A10]',
     accent: '#D6E800',
-    icon: '⚡',
-    portrait: 'dynamo',
-  },
-  {
-    date: 'Next Stop: History',
-    badge: 'Chapter 4 • The Goal',
-    title: 'From Dynamo to Olympic Gold',
-    body: 'Chase the Futures Cut (1:52.79), conquer Dunwoody High School at McAuley Aquatic Center, earn a Top 25 NCAA offer, and stand on top of the Olympic podium.',
-    highlights: ['Futures 1:52.79', 'Top 25 NCAA', 'Olympic Gold 🥇'],
-    bg: 'from-[#051A36] via-[#0A3161] to-[#3B0A18]',
-    accent: '#FFD700',
-    icon: '🥇',
-    portrait: 'usa',
+    highlights: ['200 BK 1:58.01', 'Futures 1:52.79', 'Brisbane 2032 🥇'],
   },
 ];
 
@@ -70,10 +75,10 @@ export function IntroSequence({ onComplete }: IntroSequenceProps) {
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex flex-col justify-between bg-gradient-to-br ${slide.bg} p-5 safe-top safe-bottom transition-colors duration-500`}
+      className={`fixed inset-0 z-50 flex flex-col justify-between bg-gradient-to-br ${slide.bg} p-4 sm:p-6 safe-top safe-bottom transition-colors duration-500`}
       onClick={advance}
     >
-      {/* Top Bar */}
+      {/* Top Progress Dots & Skip */}
       <div className="max-w-lg mx-auto w-full flex items-center justify-between">
         <div className="flex items-center gap-1.5">
           {SLIDES.map((_, i) => (
@@ -94,67 +99,66 @@ export function IntroSequence({ onComplete }: IntroSequenceProps) {
             swimAudio.unlock();
             onComplete();
           }}
-          className="touch-btn px-3 py-1 rounded-full bg-black/40 border border-white/25 text-white/85 text-[11px] font-black uppercase tracking-wider cursor-pointer hover:bg-black/60"
+          className="touch-btn px-3 py-1 rounded-full bg-black/45 border border-white/25 text-white/90 text-[11px] font-black uppercase tracking-wider cursor-pointer hover:bg-black/65"
         >
           Skip Intro →
         </button>
       </div>
 
-      {/* Center Story Content */}
-      <div className="max-w-md mx-auto w-full text-center flex flex-col items-center gap-4 my-auto py-4">
-        <div className="relative">
-          <div
-            className="absolute -inset-3 rounded-full blur-2xl opacity-35"
-            style={{ backgroundColor: slide.accent }}
-          />
-          <PortraitAvatar
-            portraitKey={slide.portrait}
-            alt={slide.title}
-            borderColor={slide.accent}
-            className="relative w-28 h-28 sm:w-32 sm:h-32 shadow-2xl"
-          />
-          <span className="absolute -bottom-1 -right-1 w-10 h-10 rounded-full bg-black/80 border-2 border-white/30 flex items-center justify-center text-xl shadow-lg">
-            {slide.icon}
-          </span>
+      {/* Polaroid / Sports-Documentary Photo Frame */}
+      <div className="max-w-md mx-auto w-full my-auto flex flex-col items-center gap-3.5 py-2">
+        <div
+          className="w-full rounded-3xl bg-white/95 p-2.5 sm:p-3 shadow-[0_24px_60px_rgba(0,0,0,0.65)] transition-transform duration-500"
+          style={{ transform: idx % 2 === 0 ? 'rotate(-1deg)' : 'rotate(1deg)' }}
+        >
+          <div className="relative w-full aspect-[4/3] rounded-2xl overflow-hidden bg-slate-900">
+            <img
+              key={slide.photo}
+              src={slide.photo}
+              alt={slide.title}
+              className="w-full h-full object-cover object-center animate-ken-burns"
+            />
+            <div className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-black/70 border border-white/25 text-[10px] font-black uppercase tracking-wider text-white">
+              {slide.badge}
+            </div>
+          </div>
+          <div className="pt-2.5 pb-1 px-1 flex items-center justify-between text-slate-900">
+            <span className="font-black text-xs sm:text-sm tracking-tight">
+              {slide.date}
+            </span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">
+              {idx + 1} / {SLIDES.length}
+            </span>
+          </div>
         </div>
 
-        <div className="space-y-1.5">
-          <div
-            className="text-[11px] font-black uppercase tracking-[0.24em]"
-            style={{ color: slide.accent }}
-          >
-            {slide.badge}
-          </div>
-          <div className="omega-digits text-sm font-bold text-white/75">
-            {slide.date}
-          </div>
-          <h2 className="text-3xl sm:text-4xl font-black tracking-tight text-white leading-[1.05]">
+        <div className="text-center space-y-1.5 px-1">
+          <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white leading-tight">
             {slide.title}
           </h2>
-          <p className="text-sm text-white/85 leading-relaxed pt-1">
-            {slide.body}
+          <p className="text-xs sm:text-sm text-white/85 leading-relaxed">
+            {slide.caption}
           </p>
-        </div>
-
-        <div className="flex flex-wrap justify-center gap-2 pt-1">
-          {slide.highlights.map((h) => (
-            <span
-              key={h}
-              className="px-2.5 py-1 rounded-full text-[11px] font-black uppercase tracking-wide border"
-              style={{
-                borderColor: `${slide.accent}66`,
-                backgroundColor: 'rgba(0,0,0,0.35)',
-                color: slide.accent,
-              }}
-            >
-              {h}
-            </span>
-          ))}
+          <div className="flex flex-wrap justify-center gap-1.5 pt-1">
+            {slide.highlights.map((h) => (
+              <span
+                key={h}
+                className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wide border"
+                style={{
+                  borderColor: `${slide.accent}66`,
+                  backgroundColor: 'rgba(0,0,0,0.38)',
+                  color: slide.accent,
+                }}
+              >
+                {h}
+              </span>
+            ))}
+          </div>
         </div>
       </div>
 
-      {/* Bottom Advance Button */}
-      <div className="max-w-md mx-auto w-full space-y-2">
+      {/* Bottom Next Button */}
+      <div className="max-w-md mx-auto w-full space-y-1.5">
         <button
           type="button"
           onClick={(e) => {
@@ -164,7 +168,7 @@ export function IntroSequence({ onComplete }: IntroSequenceProps) {
           className="touch-btn w-full py-3.5 rounded-2xl font-black text-base uppercase tracking-wider cursor-pointer active:scale-[0.98] transition-transform shadow-xl"
           style={{ backgroundColor: slide.accent, color: '#051610' }}
         >
-          {isLast ? 'Begin Road to Gold →' : 'Next →'}
+          {isLast ? 'Begin Road to Brisbane 2032 →' : 'Next →'}
         </button>
         <div className="text-center text-[10px] font-semibold text-white/50">
           Tap anywhere to continue

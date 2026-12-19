@@ -1018,17 +1018,19 @@ export function triggerStrokeInput(state: RaceState, side: 'L' | 'R'): void {
   const stumbleDamp = state.stumbleTimer > 0 ? 0.65 : 1.0;
   player.speed = Math.min(maxSurfaceSpeed, player.speed + impulse * stumbleDamp);
 
-  // Stamina drain bites harder on 200-distance races when mashing above ideal pace!
+  // Goldilocks stamina burn: gentle in the 3.0–4.5 taps/s Cruise zone, steeper above 4.6+/s Kick zone!
   const isSprint100 = state.config.distanceYards === 100;
   const sprintBurn =
-    rateEfficiency > 1.0
-      ? 1 + (rateEfficiency - 1) * (isSprint100 ? 1.0 : 1.85)
-      : 0.72;
+    state.currentTapRate >= 4.6
+      ? 1 + (Math.min(1.4, rateEfficiency) - 0.85) * (isSprint100 ? 0.9 : 1.55)
+      : state.currentTapRate >= 2.8
+        ? 0.72
+        : 0.48;
   const wasAboveLactic = player.stamina >= 20;
   player.stamina = Math.max(
     0,
     player.stamina -
-      prof.staminaCost * sprintBurn * staminaDrainMult * enduranceSave * (isSprint100 ? 0.78 : 1.12)
+      prof.staminaCost * sprintBurn * staminaDrainMult * enduranceSave * (isSprint100 ? 0.72 : 1.0)
   );
   if (wasAboveLactic && player.stamina < 20) {
     spawnPopup(state, 'LACTIC ACID!', '#EF4444', getPlayerVisualX(player), player.laneIndex, 'EASE OFF!');

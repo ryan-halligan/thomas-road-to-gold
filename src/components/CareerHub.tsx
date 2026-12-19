@@ -247,7 +247,7 @@ export function CareerHub({
                 style={{ color: theme.accent }}
               >
                 {currentMeet.order === 13 && career.olympicSchedule.length > 0
-                  ? `Olympic Final ${career.olympicEventIndex + 1}/${career.olympicSchedule.length} • LCM`
+                  ? `Brisbane 2032 Final ${career.olympicEventIndex + 1}/${career.olympicSchedule.length} • LCM`
                   : `Meet ${currentMeet.order}/12 • ${currentMeet.course}`}
               </div>
               <h2 className="text-lg sm:text-xl font-black text-white leading-tight">

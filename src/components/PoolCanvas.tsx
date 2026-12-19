@@ -30,6 +30,7 @@ interface HudSnapshot {
   realElapsedSec: number;
   distanceDone: number;
   totalDistance: number;
+  progressFraction: number;
   currentStroke: StrokeId;
   currentLength: number;
   totalLengths: number;
@@ -69,6 +70,7 @@ function buildHudSnapshot(s: RaceState): HudSnapshot {
     realElapsedSec: s.realElapsedSec,
     distanceDone: distDone,
     totalDistance: s.config.distanceYards,
+    progressFraction: Math.min(1, Math.max(0, player.progress / s.config.visualLengths)),
     currentStroke: s.currentStroke,
     currentLength: Math.min(s.config.visualLengths, player.lengthIndex + 1),
     totalLengths: s.config.visualLengths,
@@ -1190,7 +1192,7 @@ export function PoolCanvas({
           </div>
         </div>
 
-        {/* Stamina Bar */}
+        {/* Stamina Bar + White Moving "Ideal Stamina Pace" Tick Mark */}
         <div className="mt-2 flex items-center gap-2">
           <span className="text-[9px] font-black uppercase tracking-wider text-white/65 w-10">
             STM
@@ -1207,6 +1209,12 @@ export function PoolCanvas({
                       ? `linear-gradient(90deg, ${theme.primary}, ${theme.accent})`
                       : 'linear-gradient(90deg, #D97706, #FACC15)',
               }}
+            />
+            {/* Moving ideal pace target tick (100% -> 10% across race!) */}
+            <div
+              className="absolute top-0 bottom-0 w-1 -ml-0.5 bg-white shadow-[0_0_6px_rgba(255,255,255,0.95)] pointer-events-none"
+              style={{ left: `${Math.max(10, Math.min(98, 100 - hud.progressFraction * 90))}%` }}
+              title="Ideal Stamina Pace"
             />
           </div>
           <span className="omega-digits text-[10px] font-bold text-white/85 w-7 text-right">
@@ -1301,16 +1309,9 @@ export function PoolCanvas({
             <div className="text-xl sm:text-2xl font-black text-white leading-tight">
               {hud.meetTitle}
             </div>
-            <div className="text-xs text-white/85 mt-1.5 max-w-sm">
-              Alternate{' '}
-              <span className="font-black" style={{ color: theme.accent }}>
-                {tapLabelL} / {tapLabelR}
-              </span>{' '}
-              fast to surge forward, and hit{' '}
-              <span className="font-black" style={{ color: theme.accent }}>
-                SPACE / TURN
-              </span>{' '}
-              on the gold wall ring!
+            <div className="text-xs text-white/90 mt-1.5 max-w-sm">
+              <span className="font-black" style={{ color: theme.accent }}>Pacing Tip:</span>{' '}
+              Cruise at 3–4 taps/s early, then UNLEASH 5+ taps/s on the final lap to finish at 0% stamina!
             </div>
             <button
               type="button"
@@ -1353,22 +1354,32 @@ export function PoolCanvas({
               ? 'text-red-300 animate-pulse'
               : hud.turnWindowOpen
                 ? 'text-amber-300 animate-pulse'
-                : hud.underwater
-                  ? 'text-sky-300'
-                  : hud.heavyLegsActive
-                    ? 'text-red-300'
-                    : 'text-white/75'
+                : hud.stamina < 20
+                  ? 'text-rose-300 animate-pulse'
+                  : hud.underwater
+                    ? 'text-sky-300'
+                    : hud.heavyLegsActive
+                      ? 'text-red-300'
+                      : hud.tapRate >= 4.6
+                        ? 'text-amber-300'
+                        : hud.tapRate >= 2.8
+                          ? 'text-emerald-300'
+                          : 'text-white/75'
           }
         >
           {hud.stumbling
             ? 'STUMBLE! ALTERNATE!'
             : hud.turnWindowOpen
               ? 'PRESS SPACE / TURN!'
-              : hud.underwater
-                ? '15m UNDERWATER SURGE'
-                : hud.stamina < 20
-                  ? 'LACTIC ACID! EASE OFF'
-                  : `${hud.tapRate.toFixed(1)} TAPS/S`}
+              : hud.stamina < 20
+                ? '🔴 LACTIC (<20% STM)'
+                : hud.underwater
+                  ? '15m UNDERWATER SURGE'
+                  : hud.tapRate >= 4.6
+                    ? `🔥 KICK! ${hud.tapRate.toFixed(1)}/s`
+                    : hud.tapRate >= 2.8
+                      ? `🟢 CRUISE ${hud.tapRate.toFixed(1)}/s`
+                      : `${hud.tapRate.toFixed(1)} TAPS/S`}
         </span>
 
         <span
