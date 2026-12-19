@@ -2,12 +2,14 @@ const MUTE_KEY = 'thomas_rtg_muted_v1';
 
 class SwimAudioEngine {
   private ctx: AudioContext | null = null;
+  private masterOut: AudioNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private roarGain: GainNode | null = null;
   private roarSrc: AudioBufferSourceNode | null = null;
   private muted: boolean = false;
   /** B30: Never construct or start AudioContext before an explicit user gesture! */
   private userUnlocked: boolean = false;
+  private gestureHooked: boolean = false;
 
   constructor() {
     try {
@@ -15,6 +17,19 @@ class SwimAudioEngine {
     } catch {
       this.muted = false;
     }
+    this.attachGestureUnlock();
+  }
+
+  /** Capture any first touch/tap/key on iOS Safari & PWAs to unlock audio cleanly (B30-safe) */
+  private attachGestureUnlock(): void {
+    if (this.gestureHooked || typeof window === 'undefined') return;
+    this.gestureHooked = true;
+    const onGesture = () => {
+      this.unlock();
+    };
+    window.addEventListener('touchstart', onGesture, { passive: true, capture: true });
+    window.addEventListener('pointerdown', onGesture, { passive: true, capture: true });
+    window.addEventListener('keydown', onGesture, { passive: true, capture: true });
   }
 
   public isMuted(): boolean {
@@ -36,11 +51,21 @@ class SwimAudioEngine {
     return this.muted;
   }
 
-  /** Must be called on a user gesture (pointerdown/keydown) to unlock iOS Safari audio */
+  /** Must be called on a user gesture (touchstart/pointerdown/keydown) to unlock iOS Safari audio */
   public unlock(): void {
     this.userUnlocked = true;
     if (this.muted || typeof window === 'undefined') return;
     try {
+      // iOS 17+ Safari / Home Screen PWA: switch from 'ambient' (muted by Silent Switch) to 'playback'
+      const nav = navigator as Navigator & { audioSession?: { type: string } };
+      if (nav.audioSession && nav.audioSession.type !== 'playback') {
+        try {
+          nav.audioSession.type = 'playback';
+        } catch {
+          // Ignore unsupported session changes
+        }
+      }
+
       if (!this.ctx) {
         const AudioCtx =
           window.AudioContext ||
@@ -48,10 +73,32 @@ class SwimAudioEngine {
             .webkitAudioContext;
         if (!AudioCtx) return;
         this.ctx = new AudioCtx();
+
+        // Master output bus with gentle boost + limiter so iPhone speakers sound crisp without clipping
+        const gain = this.ctx.createGain();
+        gain.gain.value = 1.9;
+        const limiter = this.ctx.createDynamicsCompressor();
+        limiter.threshold.value = -6;
+        limiter.knee.value = 12;
+        limiter.ratio.value = 8;
+        limiter.attack.value = 0.003;
+        limiter.release.value = 0.12;
+        gain.connect(limiter);
+        limiter.connect(this.ctx.destination);
+        this.masterOut = gain;
       }
-      if (this.ctx.state === 'suspended') {
+
+      // iOS can enter 'suspended' OR 'interrupted' after backgrounding/locking
+      if (this.ctx.state !== 'running') {
         void this.ctx.resume();
+        // Play a 1-sample silent buffer inside the gesture to force iOS WebAudio hardware wake-up
+        const silent = this.ctx.createBuffer(1, 1, this.ctx.sampleRate);
+        const src = this.ctx.createBufferSource();
+        src.buffer = silent;
+        src.connect(this.ctx.destination);
+        src.start(0);
       }
+
       if (!this.noiseBuffer && this.ctx) {
         const sampleRate = this.ctx.sampleRate;
         const length = Math.floor(sampleRate * 0.25);
@@ -67,9 +114,16 @@ class SwimAudioEngine {
     }
   }
 
+  private get out(): AudioNode {
+    return this.masterOut ?? this.ctx!.destination;
+  }
+
   private ready(): AudioContext | null {
-    if (this.muted || !this.userUnlocked) return null;
-    if (!this.ctx || this.ctx.state !== 'running') return null;
+    if (this.muted || !this.userUnlocked || !this.ctx) return null;
+    if (this.ctx.state !== 'running') {
+      void this.ctx.resume();
+      return null;
+    }
     return this.ctx;
   }
 
@@ -87,7 +141,7 @@ class SwimAudioEngine {
     gain.gain.linearRampToValueAtTime(0.09, now + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.out);
     osc.start(now);
     osc.stop(now + 0.19);
   }
@@ -111,7 +165,7 @@ class SwimAudioEngine {
         filter.type = 'lowpass';
         filter.frequency.setValueAtTime(1650, t);
         filter.frequency.exponentialRampToValueAtTime(680, t + dur);
-        filter.connect(ctx.destination);
+        filter.connect(this.out);
 
         [220, 330, 440, 660].forEach((freq, i) => {
           const osc = ctx.createOscillator();
@@ -140,7 +194,7 @@ class SwimAudioEngine {
       gain.gain.linearRampToValueAtTime(i === 0 ? 0.11 : 0.07, now + 0.01);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.out);
       osc.start(now);
       osc.stop(now + 0.26);
     });
@@ -162,7 +216,7 @@ class SwimAudioEngine {
     gain.gain.linearRampToValueAtTime(0.038, now + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.out);
     osc.start(now);
     osc.stop(now + 0.14);
   }
@@ -195,7 +249,7 @@ class SwimAudioEngine {
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.out);
     src.start(now);
     src.stop(now + 0.18);
   }
@@ -214,7 +268,7 @@ class SwimAudioEngine {
     gain.gain.linearRampToValueAtTime(0.14, now + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.out);
     osc.start(now);
     osc.stop(now + 0.2);
   }
@@ -235,7 +289,7 @@ class SwimAudioEngine {
       gain.gain.linearRampToValueAtTime(0.11, t + 0.01);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.out);
       osc.start(t);
       osc.stop(t + 0.3);
     });
@@ -255,7 +309,7 @@ class SwimAudioEngine {
     gain.gain.linearRampToValueAtTime(0.09, now + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.out);
     osc.start(now);
     osc.stop(now + 0.18);
   }
@@ -286,7 +340,7 @@ class SwimAudioEngine {
         t + (i === notes.length - 1 ? 0.85 : 0.34)
       );
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.out);
       osc.start(t);
       osc.stop(t + 0.9);
     });
@@ -303,7 +357,7 @@ class SwimAudioEngine {
         gain.gain.linearRampToValueAtTime(kind === 'gold' ? 0.048 : 0.032, now + 0.18);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 1.05);
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(this.out);
         osc.start(now + 0.04);
         osc.stop(now + 1.1);
       });
@@ -321,7 +375,7 @@ class SwimAudioEngine {
     gain.gain.setValueAtTime(0.04, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.out);
     osc.start(now);
     osc.stop(now + 0.05);
   }
@@ -346,7 +400,7 @@ class SwimAudioEngine {
 
       src.connect(filter);
       filter.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.out);
       src.start();
       this.roarSrc = src;
       this.roarGain = gain;
