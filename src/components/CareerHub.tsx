@@ -120,24 +120,18 @@ function chipClasses(tone: CardVisual['chips'][number]['tone']): string {
 }
 
 /**
- * Smart 3-card curation so a 14-year-old sees ONE clear question at a time:
- * Card 1 (Push), Card 2 (Skill / GPA), Card 3 (Recovery / Smart Pick!)
+ * Always-visible 4-card set (zero hidden options):
+ * - Acts 1–2 (HS & Recruiting): Power Sprints, Underwaters, Study Hall (+GPA), Rest & Taper
+ * - Acts 3–4 (NCAA & Olympics): Power Sprints, Yardage Grind, Underwaters, Rest & Taper
  */
-function pickSmartThree(career: CareerState): {
+function pickTrainingFour(career: CareerState): {
   cards: TrainingFocusId[];
   smartPickId: TrainingFocusId | null;
 } {
-  const pushCard: TrainingFocusId =
-    career.trainingTurnsLeft % 2 === 0 || career.primaryEvent === '100-bk'
-      ? 'power'
-      : 'yardage';
-
-  const skillCard: TrainingFocusId =
-    career.act === 2 && career.gpa < 3.7 && career.trainingTurnsLeft >= 2
-      ? 'academics'
-      : 'underwaters';
-
-  const recoveryCard: TrainingFocusId = 'taper';
+  const cards: TrainingFocusId[] =
+    career.act <= 2
+      ? ['power', 'underwaters', 'academics', 'taper']
+      : ['power', 'yardage', 'underwaters', 'taper'];
 
   const smartPickId: TrainingFocusId | null =
     career.fatigue > 62 || (career.trainingTurnsLeft === 1 && career.taperBonus < 72)
@@ -146,7 +140,7 @@ function pickSmartThree(career: CareerState): {
         ? 'academics'
         : null;
 
-  return { cards: [pushCard, skillCard, recoveryCard], smartPickId };
+  return { cards, smartPickId };
 }
 
 export function CareerHub({
@@ -158,7 +152,6 @@ export function CareerHub({
   onRace,
   onSwitchEvent,
 }: CareerHubProps) {
-  const [showAllOptions, setShowAllOptions] = useState(false);
   const [showEventSheet, setShowEventSheet] = useState(false);
   const [popBanner, setPopBanner] = useState<{ id: number; text: string } | null>(null);
   const [localLock, setLocalLock] = useState(false);
@@ -205,10 +198,7 @@ export function CareerHub({
 
   const totalWeeks = Math.max(currentMeet.trainingTurnsBefore, career.trainingTurnsLeft);
   const currentWeek = Math.max(1, totalWeeks - career.trainingTurnsLeft + 1);
-  const { cards: smartCards, smartPickId } = pickSmartThree(career);
-  const visibleIds: TrainingFocusId[] = showAllOptions
-    ? ['power', 'yardage', 'underwaters', 'taper', 'academics']
-    : smartCards;
+  const { cards: visibleIds, smartPickId } = pickTrainingFour(career);
 
   const handleTrainTap = (id: TrainingFocusId) => {
     if (isLocked) return;
@@ -406,7 +396,7 @@ export function CareerHub({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-2.5">
+            <div className="grid grid-cols-1 gap-2">
               {visibleIds.map((id) => {
                 const card = TRAINING_CARD_VISUALS[id];
                 const isSmart = smartPickId === id;
@@ -416,7 +406,7 @@ export function CareerHub({
                     type="button"
                     disabled={isLocked}
                     onClick={() => handleTrainTap(id)}
-                    className={`touch-btn relative w-full rounded-2xl border-2 p-3.5 flex items-center gap-3.5 text-left transition-all shadow-lg ${
+                    className={`touch-btn relative w-full rounded-2xl border-2 p-2.5 sm:p-3 flex items-center gap-3 text-left transition-all shadow-lg ${
                       isLocked
                         ? 'opacity-70 cursor-wait pointer-events-none'
                         : 'active:scale-[0.97] cursor-pointer hover:brightness-110'
@@ -426,15 +416,15 @@ export function CareerHub({
                       borderColor: isSmart ? '#FDE047' : card.borderTint,
                     }}
                   >
-                    {/* Large Icon Badge */}
-                    <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-black/40 border border-white/20 flex items-center justify-center text-2xl sm:text-3xl shrink-0 shadow-inner">
+                    {/* Icon Badge */}
+                    <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-black/40 border border-white/20 flex items-center justify-center text-xl sm:text-2xl shrink-0 shadow-inner">
                       {card.icon}
                     </div>
 
                     {/* Short 2-word title + crisp stat chips (ZERO paragraphs!) */}
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center flex-wrap gap-2">
-                        <span className="text-base sm:text-lg font-black tracking-wide text-white">
+                        <span className="text-sm sm:text-base font-black tracking-wide text-white">
                           {card.title}
                         </span>
                         {isSmart && (
@@ -443,7 +433,7 @@ export function CareerHub({
                           </span>
                         )}
                       </div>
-                      <div className="flex items-center flex-wrap gap-1.5 mt-1.5">
+                      <div className="flex items-center flex-wrap gap-1.5 mt-1">
                         {card.chips.map((ch) => (
                           <span
                             key={ch.label}
@@ -465,14 +455,7 @@ export function CareerHub({
               })}
             </div>
 
-            <div className="flex items-center justify-between gap-2 px-1 pt-0.5">
-              <button
-                type="button"
-                onClick={() => setShowAllOptions((s) => !s)}
-                className="touch-btn min-h-[44px] px-2 text-[11px] font-bold text-white/70 hover:text-white underline cursor-pointer flex items-center"
-              >
-                {showAllOptions ? 'Show 3 quick picks' : 'Show all 5 options'}
-              </button>
+            <div className="flex items-center justify-end px-1 pt-0.5">
               <button
                 type="button"
                 disabled={isLocked}

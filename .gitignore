@@ -3,3 +3,7 @@ dist/
 .DS_Store
 *.log
 .env*
+*.pdf
+ANTIGRAVITY-*.md
+PLAN.md
+SPEC.md
