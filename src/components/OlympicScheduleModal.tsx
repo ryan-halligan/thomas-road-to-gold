@@ -13,14 +13,18 @@ import type { StageTheme } from '../theme/stageTheme';
 interface OlympicScheduleModalProps {
   career: CareerState;
   theme: StageTheme;
+  mode?: 'trials' | 'olympics';
   onConfirm: (events: PlayableEventId[]) => void;
 }
 
 export function OlympicScheduleModal({
   career,
   theme,
+  mode = 'trials',
   onConfirm,
 }: OlympicScheduleModalProps) {
+  const isTrials = mode === 'trials';
+  const isTaiwan = career.nationalBranch === 'taiwan';
   const [selected, setSelected] = useState<PlayableEventId[]>([career.primaryEvent]);
 
   const toggleEvent = (evId: PlayableEventId) => {
@@ -62,13 +66,21 @@ export function OlympicScheduleModal({
             className="text-[11px] font-black uppercase tracking-[0.24em]"
             style={{ color: theme.accent }}
           >
-            Olympic Games • Event Entry
+            {isTrials
+              ? `${isTaiwan ? 'Team Taiwan' : 'U.S.'} Olympic Trials • Event Entry`
+              : 'Olympic Games • Event Entry'}
           </div>
           <h2 className="text-2xl sm:text-3xl font-black text-white">
-            Pick 1, 2, or 3 Olympic Events
+            {isTrials
+              ? 'Pick 1–3 Trials Events'
+              : 'Pick 1, 2, or 3 Olympic Events'}
           </h2>
           <p className="text-xs text-white/80">
-            Entering more events means more medal chances—but real fatigue carries over!
+            {isTrials
+              ? isTaiwan
+                ? 'Race each event sequentially! Beat the Olympic Standard to punch your ticket to Brisbane 2032.'
+                : 'Race each event sequentially! Finish Top 2 in an event to qualify for Brisbane 2032.'
+              : 'Entering more events means more medal chances—but real fatigue carries over!'}
           </p>
         </div>
 
@@ -207,7 +219,9 @@ export function OlympicScheduleModal({
           className="touch-btn w-full py-3.5 rounded-2xl font-black text-base uppercase tracking-wider cursor-pointer active:scale-[0.98] transition-transform shadow-xl"
           style={{ backgroundColor: theme.accent, color: theme.accentText }}
         >
-          Lock In Olympic Schedule ({count}) →
+          {isTrials
+            ? `Lock In Trials Schedule (${count}) →`
+            : `Lock In Olympic Schedule (${count}) →`}
         </button>
       </div>
     </div>

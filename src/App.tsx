@@ -47,9 +47,11 @@ import {
   commitToCollege,
   computePowerPoints,
   confirmOlympicSchedule,
+  confirmTrialsSchedule,
   createNewCareer,
   dismissStageTransition,
   equipSuit,
+  finishMissedRecruiting,
   getActiveStageKey,
   getCurrentMeet,
   loadCareerFromStorage,
@@ -677,6 +679,16 @@ export function App() {
     setCareer((prev) => (prev ? confirmOlympicSchedule(prev, events) : prev));
   }, []);
 
+  const handleConfirmTrialsSchedule = useCallback((events: PlayableEventId[]) => {
+    swimAudio.unlock();
+    swimAudio.playFanfare('cut');
+    setCareer((prev) => (prev ? confirmTrialsSchedule(prev, events) : prev));
+  }, []);
+
+  const handleMissedRecruiting = useCallback(() => {
+    setCareer((prev) => (prev ? finishMissedRecruiting(prev) : prev));
+  }, []);
+
   const handleDismissStageTransition = useCallback(() => {
     setCareer((prev) => (prev ? dismissStageTransition(prev) : prev));
   }, []);
@@ -718,7 +730,21 @@ export function App() {
           background: `radial-gradient(circle at top, #009A4438, ${DYNAMO_THEME.bgDark} 62%)`,
         }}
       >
-        {/* V6: Calm animated water-caustic shimmer behind the Title Screen crest */}
+        {/* V8: Low-opacity atmospheric Thomas backdrop + vignette + calm water-caustic shimmer */}
+        <img
+          src="./assets/intro/intro-mcauley.jpg"
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 w-full h-full object-cover object-[50%_28%] opacity-[0.11] scale-105"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(circle at 50% 24%, rgba(5,22,16,0.35), rgba(5,22,16,0.88) 72%, rgba(3,12,9,0.97) 100%)',
+          }}
+        />
         <div
           aria-hidden="true"
           className="animate-caustic-drift pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 w-[560px] h-[420px] rounded-full blur-3xl opacity-30"
@@ -1080,19 +1106,47 @@ export function App() {
     (career.screen === 'hub' && career.activeEvent !== null && delayedEventVisible) ||
     career.screen === 'meet-result' ||
     career.screen === 'stage-transition' ||
+    career.screen === 'trials-schedule' ||
     career.screen === 'olympic-schedule' ||
     career.screen === 'relay-dynamo' ||
     career.screen === 'relay-olympic';
 
+  const atmosphericPhoto =
+    career.act === 1
+      ? './assets/intro/intro-dynamo.jpg'
+      : career.act === 2
+        ? './assets/intro/intro-mcauley.jpg'
+        : career.act === 4
+          ? './assets/intro/intro-litherlands.jpg'
+          : `./assets/portraits/thomas-${theme.portraitKey}.jpg`;
+
   return (
     <div
-      className="min-h-[100dvh] h-[100dvh] w-full flex flex-col overflow-hidden text-white stadium-stripes"
+      className="relative min-h-[100dvh] h-[100dvh] w-full flex flex-col overflow-hidden text-white stadium-stripes"
       style={{
         background: `radial-gradient(ellipse at 50% -8%, ${theme.primary}66, ${theme.surface} 42%, ${theme.bgDark} 88%)`,
       }}
     >
+      {/* V8: Low-opacity atmospheric Thomas backdrop behind Hub, Recruiting, and Career Complete (hidden in live race!) */}
+      {!isInActiveRace && (
+        <>
+          <img
+            src={atmosphericPhoto}
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-0 w-full h-full object-cover object-[50%_22%] opacity-[0.10] scale-105"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-0"
+            style={{
+              background: `radial-gradient(ellipse at 50% 18%, ${theme.primary}22, ${theme.bgDark}D6 68%, ${theme.bgDark}F5 100%)`,
+            }}
+          />
+        </>
+      )}
       <div
-        className="flex flex-col flex-1 min-h-0 overflow-hidden"
+        className="relative z-10 flex flex-col flex-1 min-h-0 overflow-hidden"
         inert={careerOverlayOpen}
       >
       {/* Dynamic Stage Header */}
@@ -1253,6 +1307,7 @@ export function App() {
             visitedCollegeIds={career.visitedCollegeIds ?? []}
             onTakeVisit={handleOfficialVisit}
             onCommit={handleCommitCollege}
+            onMissedRecruiting={handleMissedRecruiting}
           />
         </main>
       )}
@@ -1369,7 +1424,11 @@ export function App() {
                   ? '🏅 BRISBANE 2032 MEDALIST!'
                   : career.outcome === 'olympic-finalist'
                     ? 'BRISBANE 2032 FINALIST'
-                    : 'TRIALS FINALIST'}
+                    : career.outcome === 'ncaa-finalist'
+                      ? 'NCAA D1 FINALIST'
+                      : career.outcome === 'missed-recruiting'
+                        ? 'END OF ACT 2'
+                        : 'TRIALS FINALIST'}
             </h2>
             {/* W15: Rare Underdog Gold Legend Badge for Team Taiwan Gold! */}
             {career.outcome === 'olympic-gold' && career.nationalBranch === 'taiwan' && (
@@ -1446,7 +1505,11 @@ export function App() {
                     ? 'Brisbane 2032 Medalist!'
                     : career.outcome === 'olympic-finalist'
                       ? 'Brisbane 2032 Finalist'
-                      : 'Olympic Trials Finalist';
+                      : career.outcome === 'ncaa-finalist'
+                        ? 'NCAA D1 Finalist'
+                        : career.outcome === 'missed-recruiting'
+                          ? 'High School Career Complete'
+                          : 'Olympic Trials Finalist';
               const result = await shareOrDownloadTrophyCard({
                 outcomeHeadline: headline,
                 branchLabel: `Brisbane 2032 • ${
@@ -1612,11 +1675,22 @@ export function App() {
         />
       )}
 
-      {/* MULTI-EVENT OLYMPIC SCHEDULE PICKER */}
+      {/* V8 MULTI-EVENT OLYMPIC TRIALS ENTRY PICKER */}
+      {career.screen === 'trials-schedule' && (
+        <OlympicScheduleModal
+          career={career}
+          theme={theme}
+          mode="trials"
+          onConfirm={handleConfirmTrialsSchedule}
+        />
+      )}
+
+      {/* MULTI-EVENT OLYMPIC SCHEDULE PICKER (legacy fallback) */}
       {career.screen === 'olympic-schedule' && (
         <OlympicScheduleModal
           career={career}
           theme={theme}
+          mode="olympics"
           onConfirm={handleConfirmOlympicSchedule}
         />
       )}
@@ -1697,11 +1771,15 @@ export function App() {
               : career.lastMeetResult.meet.order === 7
                 ? 'Open Top 25 Recruiting →'
                 : career.lastMeetResult.meet.order === 11
-                  ? 'Next: Olympic Path →'
+                  ? career.lastMeetResult.qualified
+                    ? 'Next: Olympic Path →'
+                    : 'View Career Recap →'
                   : career.lastMeetResult.meet.order === 12
-                    ? career.lastMeetResult.qualified
-                      ? 'Pick Olympic Events →'
-                      : 'View Career Recap →'
+                    ? (career.trialsEventIndex ?? 0) + 1 < (career.trialsSchedule?.length ?? 0)
+                      ? 'Next Trials Event →'
+                      : (career.qualifiedOlympicEvents?.length ?? 0) > 0
+                        ? `Go to Brisbane 2032 (${career.qualifiedOlympicEvents.length}) →`
+                        : 'View Career Recap →'
                     : career.lastMeetResult.meet.order === 13
                       ? career.olympicEventIndex + 1 < career.olympicSchedule.length
                         ? 'Next Olympic Final →'

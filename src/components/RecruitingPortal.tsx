@@ -14,6 +14,7 @@ interface RecruitingPortalProps {
   visitedCollegeIds: string[];
   onTakeVisit: (collegeId: string) => void;
   onCommit: (collegeId: string, officialVisitsTaken: number) => void;
+  onMissedRecruiting?: () => void;
 }
 
 type FilterKey = string;
@@ -54,6 +55,7 @@ export function RecruitingPortal({
   visitedCollegeIds,
   onTakeVisit,
   onCommit,
+  onMissedRecruiting,
 }: RecruitingPortalProps) {
   const [filter, setFilter] = useState<FilterKey>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -210,6 +212,33 @@ export function RecruitingPortal({
           <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-8 bg-gradient-to-l from-[#13294B] to-transparent" />
         </div>
       </div>
+
+      {/* V8 Roguelite Fail State: 0 Top 25 D1 Offers = Career Ends (NO free fallback offer!) */}
+      {offeredCount === 0 && onMissedRecruiting && (
+        <div className="rounded-2xl border-2 border-rose-400/75 bg-gradient-to-br from-rose-950/90 via-slate-950/90 to-slate-950/95 p-4 text-center space-y-2.5 shadow-2xl shrink-0">
+          <div className="text-[10px] font-black uppercase tracking-[0.22em] text-rose-300">
+            Recruiting Cutoff • Age 18
+          </div>
+          <h3 className="text-xl sm:text-2xl font-black text-white leading-tight">
+            No Top 25 D1 Offers This Run
+          </h3>
+          <p className="text-xs text-white/85 leading-relaxed">
+            You finished Act 2 with <span className="omega-digits font-black text-amber-300">{powerPts} PTS</span> and{' '}
+            <span className="omega-digits font-black text-amber-300">{gpa.toFixed(2)} GPA</span> — just shy of #25 Buffalo (690 PTS • 2.75 GPA). Bank your Legacy Points, unlock perks, and come back stronger at Age 14!
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              swimAudio.unlock();
+              swimAudio.playClick();
+              onMissedRecruiting();
+            }}
+            className="touch-btn w-full min-h-[46px] py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm uppercase tracking-wider cursor-pointer active:scale-[0.98]"
+          >
+            Finish Run &amp; Earn Legacy Points →
+          </button>
+        </div>
+      )}
 
       {/* Selected School Official Visit Preview Card */}
       {selectedCollege && (

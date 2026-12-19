@@ -511,15 +511,25 @@ function drawBroadcastSwimmer(
     ctx.stroke();
   }
 
-  // Head + Swim Cap
+  // Head + Swim Cap (with freestyle side-breathing head turn & breaststroke lift!)
   const headBreathLift =
     stroke === 'breaststroke' && !s.underwater
-      ? -Math.max(0, Math.sin(s.strokePhase)) * 4
+      ? -Math.max(0, Math.sin(s.strokePhase)) * 4.5
+      : 0;
+  const freeBreathTurn =
+    stroke === 'freestyle' && !s.underwater && Math.sin(s.strokePhase * 0.5) > 0.72
+      ? Math.sin(s.strokePhase * 0.5 - 0.72) * 3.8
       : 0;
   ctx.fillStyle = s.capColor;
   ctx.beginPath();
-  ctx.arc(14.5, headBreathLift - 1, 5.8, 0, Math.PI * 2);
+  ctx.arc(14.5, headBreathLift - 1 + freeBreathTurn * 0.45, 5.8, 0, Math.PI * 2);
   ctx.fill();
+  if (freeBreathTurn > 0.6) {
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.72)';
+    ctx.beginPath();
+    ctx.arc(17, 5 + freeBreathTurn * 0.9, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.strokeStyle = s.isPlayer ? accentColor : 'rgba(255,255,255,0.65)';
   ctx.lineWidth = s.isPlayer ? 2.0 : 1.0;
   ctx.stroke();
@@ -1011,29 +1021,71 @@ export function PoolCanvas({
 
       ctx.restore();
 
-      // ===== 5. 3D STARTING BLOCKS & OMEGA TOUCHPADS =====
+      // ===== 5. V8 ANIMATED 3D STARTING BLOCKS, TRACK WEDGES & BACKSTROKE LEDGES =====
       for (let i = 0; i < laneCount; i++) {
         const isPlayerLane = i === state.playerLaneIndex;
         const lMid = i + 0.5;
         const wallL = project(lMid, 0);
         const wallR = project(lMid, 1);
 
-        // Raised starting block on left wall
-        const bw = 13 * wallL.scale;
-        const bh = 11 * wallL.scale;
-        // Pedestal shadow
+        const bw = 16 * wallL.scale;
+        const bh = 13 * wallL.scale;
+        const bx = wallL.x - bw - 4;
+        const by = wallL.y - bh * 0.78;
+
+        // Cast shadow & angled concrete/steel pedestal
+        ctx.fillStyle = 'rgba(2, 6, 12, 0.55)';
+        ctx.fillRect(bx + 2, wallL.y - bh * 0.12, bw + 3, bh * 0.85);
         ctx.fillStyle = '#0F172A';
-        ctx.fillRect(wallL.x - bw - 3, wallL.y - bh * 0.15, bw + 2, bh * 0.7);
-        // Top angled platform
+        ctx.beginPath();
+        ctx.moveTo(bx + 3, by + bh * 0.58);
+        ctx.lineTo(wallL.x - 1, by + bh * 0.58);
+        ctx.lineTo(wallL.x - 1, wallL.y + bh * 0.52);
+        ctx.lineTo(bx + 5, wallL.y + bh * 0.45);
+        ctx.closePath();
+        ctx.fill();
+
+        // Top tilted competition block deck
         ctx.fillStyle = isPlayerLane ? activeTheme.accent : '#E2E8F0';
         ctx.beginPath();
-        ctx.roundRect(wallL.x - bw - 5, wallL.y - bh * 0.85, bw + 3, bh * 0.72, 2);
+        ctx.moveTo(bx - 1, by + 2);
+        ctx.lineTo(wallL.x, by - 1);
+        ctx.lineTo(wallL.x + 1, by + bh * 0.62);
+        ctx.lineTo(bx, by + bh * 0.7);
+        ctx.closePath();
         ctx.fill();
+
+        // Angled track-start rear kick wedge (red/dark grip strip)
+        ctx.fillStyle = isPlayerLane ? '#0F172A' : '#334155';
+        ctx.beginPath();
+        ctx.moveTo(bx - 1, by + 2);
+        ctx.lineTo(bx + bw * 0.34, by + 1);
+        ctx.lineTo(bx + bw * 0.24, by + bh * 0.68);
+        ctx.lineTo(bx, by + bh * 0.7);
+        ctx.closePath();
+        ctx.fill();
+
+        // Lane number on front plate
         ctx.fillStyle = isPlayerLane ? activeTheme.accentText : '#0F172A';
         ctx.font = `900 ${Math.max(8, Math.round(9.5 * wallL.scale))}px system-ui, sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(`${i + 1}`, wallL.x - bw * 0.5 - 3, wallL.y - bh * 0.48);
+        ctx.fillText(`${i + 1}`, bx + bw * 0.64, by + bh * 0.34);
+
+        // Backstroke starting handgrips & submerged wedge ledge on backstroke races!
+        if (state.isBackstrokeStart) {
+          ctx.strokeStyle = '#94A3B8';
+          ctx.lineWidth = Math.max(1.5, 2.2 * wallL.scale);
+          ctx.beginPath();
+          ctx.moveTo(wallL.x - 1, wallL.y - bh * 0.34);
+          ctx.lineTo(wallL.x + 4 * wallL.scale, wallL.y - bh * 0.34);
+          ctx.moveTo(wallL.x - 1, wallL.y + bh * 0.28);
+          ctx.lineTo(wallL.x + 4 * wallL.scale, wallL.y + bh * 0.28);
+          ctx.stroke();
+          // Submerged red backstroke ledge strap
+          ctx.fillStyle = 'rgba(239, 68, 68, 0.75)';
+          ctx.fillRect(wallL.x + 2 * wallL.scale, wallL.y - bh * 0.38, 2.2 * wallL.scale, bh * 0.72);
+        }
 
         // Glowing Omega Touchpads on BOTH walls
         const padH = 14 * wallL.scale;
@@ -1074,17 +1126,22 @@ export function PoolCanvas({
 
           if (!state.isBackstrokeStart) {
             if (onStartWall) {
-              // Standing perched on top of raised 3D starting block!
-              clampedX = -0.012;
-              zElev = 0.48;
+              // Crouched track-start stance on top of raised 3D block (leans forward during SET!)
+              clampedX = state.phase === 'set' ? -0.004 : -0.016;
+              zElev = state.phase === 'set' ? 0.52 : 0.48;
             } else if (swimmer.lengthIndex === 0 && swimmer.diveProgress < 1) {
-              // Brief parabolic dive arc into the pool!
+              // Explosive parabolic dive arc through the air into splash plume!
               const t = swimmer.diveProgress;
-              zElev = Math.sin(t * Math.PI) * 0.52 * (1 - t * 0.4);
+              zElev = Math.sin(t * Math.PI) * 0.58 * (1 - t * 0.35);
             }
           } else if (onStartWall) {
-            // Backstroke: tucked in the water gripping the wall!
-            clampedX = 0.018;
+            // Backstroke: tucked in the water gripping the bars, arched upward on SET!
+            clampedX = state.phase === 'set' ? 0.014 : 0.022;
+            zElev = state.phase === 'set' ? 0.14 : 0.05;
+          } else if (swimmer.lengthIndex === 0 && swimmer.diveProgress < 1) {
+            // Arched backward push-off arc into clean entry splash!
+            const t = swimmer.diveProgress;
+            zElev = Math.sin(t * Math.PI) * 0.34;
           }
 
           const pt = project(i + 0.5, clampedX, zElev);

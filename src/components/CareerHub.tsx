@@ -161,7 +161,8 @@ export function CareerHub({
 
   const currentMeet = getCurrentMeet(career);
   const isOlympicLocked =
-    currentMeet.order === 13 && career.olympicSchedule.length > 0;
+    (currentMeet.order === 12 && (career.trialsSchedule?.length ?? 0) > 0) ||
+    (currentMeet.order === 13 && career.olympicSchedule.length > 0);
   const activeEventId = getActiveEventId(career);
   const currentEvent = PLAYABLE_EVENTS[activeEventId];
   const projectedCourseTime = computeProjectedCourseTime(
@@ -230,11 +231,10 @@ export function CareerHub({
 
         {/* HERO ATHLETE CARD */}
         <section
-          className="relative overflow-hidden rounded-3xl border-2 p-4 shadow-2xl"
+          className="glass-panel relative overflow-hidden rounded-3xl border p-4"
           style={{
-            background: `linear-gradient(145deg, ${theme.primaryDark}DD, ${theme.surface}F2 65%, ${theme.bgDark}FA)`,
-            borderColor: theme.border,
-            boxShadow: `0 16px 40px -12px rgba(0,0,0,0.65), 0 0 36px ${theme.primary}30`,
+            background: `linear-gradient(145deg, ${theme.primaryDark}CC, ${theme.surface}E0 65%, ${theme.bgDark}EE)`,
+            borderColor: `${theme.accent}44`,
           }}
         >
           {/* Glowing halo behind Thomas portrait */}
@@ -271,7 +271,9 @@ export function CareerHub({
               >
                 {currentMeet.order === 13 && career.olympicSchedule.length > 0
                   ? `Brisbane 2032 Final ${career.olympicEventIndex + 1}/${career.olympicSchedule.length} • LCM`
-                  : `Meet ${currentMeet.order}/12 • ${currentMeet.course}`}
+                  : currentMeet.order === 12 && (career.trialsSchedule?.length ?? 0) > 0
+                    ? `Trials Event ${(career.trialsEventIndex ?? 0) + 1}/${career.trialsSchedule.length} • LCM`
+                    : `Meet ${currentMeet.order}/12 • ${currentMeet.course}`}
               </div>
               <h2 className="text-lg sm:text-xl font-black text-white leading-tight">
                 {currentMeet.shortName}

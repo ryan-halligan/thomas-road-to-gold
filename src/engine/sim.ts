@@ -14,7 +14,7 @@ import {
   type MeetDefinition,
 } from '../data/meets';
 import type { StageTransitionData } from '../components/StageTransitionModal';
-import type { LegacyPerkId } from '../storage/saveManager';
+import type { CareerOutcome, LegacyPerkId } from '../storage/saveManager';
 import {
   DUNWOODY_THEME,
   TAIWAN_THEME,
@@ -38,6 +38,7 @@ export type CareerScreenPhase =
   | 'meet-result'
   | 'recruiting'
   | 'taiwan-choice'
+  | 'trials-schedule'
   | 'olympic-schedule'
   | 'relay-dynamo'
   | 'relay-olympic'
@@ -115,7 +116,7 @@ export interface CareerState {
     newCutLabel?: string | null;
   } | null;
   lastDualRecap: string | null;
-  outcome: 'olympic-gold' | 'olympic-podium' | 'olympic-finalist' | 'trials-miss' | null;
+  outcome: CareerOutcome | null;
   jackpotWins: number;
   log: CareerLogItem[];
   nextLogId: number;
@@ -129,6 +130,10 @@ export interface CareerState {
   passedFamilyIds: string[];
   pendingFamilyToast: string | null;
   pendingStageTransition: StageTransitionData | null;
+  /** V8: Multi-Event Olympic Trials qualification tracking */
+  trialsSchedule: PlayableEventId[];
+  trialsEventIndex: number;
+  qualifiedOlympicEvents: PlayableEventId[];
   olympicSchedule: PlayableEventId[];
   olympicEventIndex: number;
   olympicMedals: OlympicMedalEntry[];
@@ -174,7 +179,17 @@ export function getCurrentMeet(career: CareerState): MeetDefinition {
   return getMeetForStep(career.meetOrder, career.nationalBranch, college);
 }
 
+export function getTaiwanOlympicStandardLcm(eventId: PlayableEventId): number {
+  const ev = PLAYABLE_EVENTS[eventId];
+  return Number(
+    ((ev.trialsCutScySec + BALANCE.olympics.taiwanDirectBerthCutBonusSec) * ev.lcmFactor).toFixed(2)
+  );
+}
+
 export function getActiveEventId(career: CareerState): PlayableEventId {
+  if (career.meetOrder === 12 && career.trialsSchedule.length > 0) {
+    return career.trialsSchedule[career.trialsEventIndex] ?? career.primaryEvent;
+  }
   if (career.meetOrder === 13 && career.olympicSchedule.length > 0) {
     return career.olympicSchedule[career.olympicEventIndex] ?? career.primaryEvent;
   }
@@ -248,6 +263,9 @@ export function createNewCareer(unlockedPerks: LegacyPerkId[] = []): CareerState
     passedFamilyIds: [],
     pendingFamilyToast: null,
     pendingStageTransition: null,
+    trialsSchedule: [],
+    trialsEventIndex: 0,
+    qualifiedOlympicEvents: [],
     olympicSchedule: [],
     olympicEventIndex: 0,
     olympicMedals: [],
@@ -329,8 +347,8 @@ export function computeProjectedScyTime(
     gearDrop +
     fatiguePenalty;
 
-  // Floor slightly below Olympic Gold so a truly maxed+peaked Thomas can break records!
-  return Number(Math.max(ev.olympicGoldScySec - 2.2, projected).toFixed(2));
+  // V8 Realistic Floor: keeps peak times physically believable (~1:52.4–1:53.6 LCM, never 1:47!)
+  return Number(Math.max(ev.olympicGoldScySec - 0.55, projected).toFixed(2));
 }
 
 export function computeProjectedCourseTime(
@@ -621,7 +639,8 @@ export function switchPrimaryEvent(
   prev: CareerState,
   eventId: PlayableEventId
 ): CareerState {
-  // Block switching once an Olympic schedule is locked (B15) or story card is open (B05)
+  // Block switching once a Trials or Olympic schedule is locked (B15 / V8) or story card is open (B05)
+  if (prev.meetOrder === 12 && prev.trialsSchedule.length > 0) return prev;
   if (prev.meetOrder === 13 && prev.olympicSchedule.length > 0) return prev;
   if (prev.activeEvent !== null) return prev;
   if (prev.primaryEvent === eventId) return prev;
@@ -654,10 +673,7 @@ export function getMeetLeaderTargetSec(
 
 export function buildRaceConfigForMeet(career: CareerState): RaceConfig {
   const meet = getCurrentMeet(career);
-  const activeEventId =
-    meet.order === 13 && career.olympicSchedule.length > 0
-      ? career.olympicSchedule[career.olympicEventIndex] ?? career.primaryEvent
-      : career.primaryEvent;
+  const activeEventId = getActiveEventId(career);
   const ev = PLAYABLE_EVENTS[activeEventId];
   const theme = getActiveTheme(career);
   const college: CollegeDef | null = getCollegeById(career.committedCollegeId);
@@ -677,12 +693,16 @@ export function buildRaceConfigForMeet(career: CareerState): RaceConfig {
     strokeRatings: { ...career.strokeRatings },
   };
 
-  // Real stamina carry-over for Multi-Event Olympic Gauntlet (100 | 95→78 | 90→70→52)!
+  // Real stamina carry-over for Multi-Event Trials & Olympic Gauntlet!
   let startingStamina = 100;
-  if (meet.order === 13 && career.olympicSchedule.length > 0) {
+  if (meet.order === 12 && career.trialsSchedule.length > 0) {
+    const count = Math.min(3, Math.max(1, career.trialsSchedule.length)) as 1 | 2 | 3;
+    const energies = BALANCE.olympics.scheduleEnergyByCount[count];
+    startingStamina = energies[career.trialsEventIndex] ?? 74;
+  } else if (meet.order === 13 && career.olympicSchedule.length > 0) {
     const count = Math.min(3, Math.max(1, career.olympicSchedule.length)) as 1 | 2 | 3;
     const energies = BALANCE.olympics.scheduleEnergyByCount[count];
-    startingStamina = energies[career.olympicEventIndex] ?? 70;
+    startingStamina = energies[career.olympicEventIndex] ?? 74;
   }
 
   const gearFx = getEquippedSuitEffects(
@@ -984,10 +1004,7 @@ export function recordMeetResult(
   result: RaceResult
 ): CareerState {
   const meet = getCurrentMeet(prev);
-  const racedEventId =
-    meet.order === 13 && prev.olympicSchedule.length > 0
-      ? prev.olympicSchedule[prev.olympicEventIndex] ?? prev.primaryEvent
-      : prev.primaryEvent;
+  const racedEventId = getActiveEventId(prev);
   const ev = PLAYABLE_EVENTS[racedEventId];
 
   const next: CareerState = {
@@ -995,6 +1012,7 @@ export function recordMeetResult(
     strokeRatings: { ...prev.strokeRatings },
     bestTimesScy: { ...prev.bestTimesScy },
     bestTimesLcm: { ...(prev.bestTimesLcm ?? {}) },
+    qualifiedOlympicEvents: [...(prev.qualifiedOlympicEvents ?? [])],
     meetHistory: [...prev.meetHistory],
     olympicMedals: [...(prev.olympicMedals ?? [])],
     log: [...prev.log],
@@ -1045,15 +1063,31 @@ export function recordMeetResult(
     message = `JACKPOT SWIM! You beat ${result.mainRivalName ?? 'Luke Sandberg'}!`;
   }
 
-  if (meet.order === 12) {
-    qualified = result.rank <= BALANCE.olympics.usTrialsTopN;
+  if (meet.order === 11) {
+    // V8 Roguelite Cutoff: Top 6 at NCAA D1 advance to Olympic Trials; #7 or #8 ends run!
+    qualified = result.rank <= BALANCE.olympics.ncaaAdvanceTopN;
     if (qualified) {
-      message =
-        next.nationalBranch === 'taiwan'
-          ? `Top 2 in Taiwan Trials! You're heading to Brisbane 2032 for Team Taiwan!`
-          : `YOU MADE TEAM USA!! Heading to Brisbane 2032!`;
+      message = `NCAA #${result.rank}/${result.laneCount}! Top 6 finishes punch your ticket to Olympic Trials!`;
     } else {
-      message = `Finished ${result.rank}/${result.laneCount} at Trials — just short of the Top 2 Olympic berth.`;
+      message = `NCAA Finalist (#${result.rank}/${result.laneCount}) — just short of the Top 6 Olympic Trials cutoff.`;
+    }
+  } else if (meet.order === 12) {
+    // V8 Authentic Multi-Event Trials: USA requires Top 2; Taiwan requires beating Olympic Standard!
+    if (next.nationalBranch === 'taiwan') {
+      const stdLcm = getTaiwanOlympicStandardLcm(racedEventId);
+      qualified = result.officialTimeSec <= stdLcm;
+      message = qualified
+        ? `Hit Team Taiwan Standard in ${ev.shortLabel}! Qualified for Brisbane 2032!`
+        : `Missed Taiwan Standard in ${ev.shortLabel} (needed ≤ ${(stdLcm / 60 >= 1 ? `${Math.floor(stdLcm / 60)}:${(stdLcm % 60).toFixed(2).padStart(5, '0')}` : stdLcm.toFixed(2))}).`;
+    } else {
+      qualified = result.rank <= BALANCE.olympics.usTrialsTopN;
+      message = qualified
+        ? `MADE TEAM USA IN ${ev.shortLabel.toUpperCase()}!! Heading to Brisbane 2032!`
+        : `Finished ${result.rank}/${result.laneCount} in ${ev.shortLabel} Trials — Top 2 qualify.`;
+    }
+    if (qualified && !next.qualifiedOlympicEvents.includes(racedEventId)) {
+      next.qualifiedOlympicEvents.push(racedEventId);
+      unlockGearItem(next, 'olympic-gold-suit');
     }
   } else if (meet.order === 13) {
     const medal: OlympicMedalEntry['medal'] =
@@ -1167,16 +1201,42 @@ export function advanceAfterMeet(prev: CareerState): CareerState {
     return next;
   }
 
-  // Trials (#12) -> Qualified opens Multi-Event Olympic Picker! Missed -> Recap!
+  // V8 Multi-Event Olympic Trials loop (#12) -> Swim ONLY events qualified in at Brisbane 2032!
   if (last.meet.order === 12) {
-    if (!last.qualified) {
-      next.outcome = 'trials-miss';
-      next.screen = 'career-complete';
+    const nextTrialsIdx = (prev.trialsEventIndex ?? 0) + 1;
+    const sched = prev.trialsSchedule ?? [];
+    if (sched.length > 0 && nextTrialsIdx < sched.length) {
+      next.trialsEventIndex = nextTrialsIdx;
+      next.primaryEvent = sched[nextTrialsIdx];
+      next.trainingTurnsLeft = 0; // Back-to-back Trials finals!
+      const count = Math.min(3, Math.max(1, sched.length)) as 1 | 2 | 3;
+      const nextEnergy = BALANCE.olympics.scheduleEnergyByCount[count][nextTrialsIdx] ?? 74;
+      next.fatigue = 100 - nextEnergy;
+      next.screen = 'hub';
       return next;
     }
+
+    const qEvents = Array.isArray(prev.qualifiedOlympicEvents) ? prev.qualifiedOlympicEvents : [];
+    if (qEvents.length === 0) {
+      next.outcome = 'trials-finalist';
+      next.screen = 'career-complete';
+      pushLog(next, 'Olympic Trials complete — earn Legacy Perks & come back stronger!', 'neutral');
+      return next;
+    }
+
+    const count = Math.min(3, Math.max(1, qEvents.length)) as 1 | 2 | 3;
+    const startEnergy = BALANCE.olympics.scheduleEnergyByCount[count][0] ?? 100;
     next.meetOrder = 13;
-    next.screen = 'olympic-schedule';
-    pushLog(next, 'Pick 1, 2, or 3 Olympic events!', 'accent');
+    next.age = 20; // Brisbane 2032 Olympic Games
+    next.olympicSchedule = [...qEvents];
+    next.olympicEventIndex = 0;
+    next.olympicMedals = [];
+    next.primaryEvent = qEvents[0];
+    next.trainingTurnsLeft = 1; // One final Olympic taper session!
+    next.fatigue = 100 - startEnergy;
+    next.taperBonus = Math.max(next.taperBonus, count === 1 ? 92 : count === 2 ? 86 : 80);
+    next.screen = 'hub';
+    pushLog(next, `Heading to Brisbane 2032 in ${qEvents.length} event${qEvents.length === 1 ? '' : 's'}!`, 'accent');
     return next;
   }
 
@@ -1187,11 +1247,19 @@ export function advanceAfterMeet(prev: CareerState): CareerState {
     return next;
   }
 
-  // Finished NCAA D1 (#11) -> Present Team USA vs Team Taiwan decision!
-  if (last.meet.order === 11 && !next.taiwanDecisionMade) {
-    next.screen = 'taiwan-choice';
-    pushLog(next, 'Team Taiwan sent a surprise Olympic offer!', 'accent');
-    return next;
+  // Finished NCAA D1 (#11) -> Top 6 advance to Olympic Path; #7 or #8 ends run!
+  if (last.meet.order === 11) {
+    if (!last.qualified) {
+      next.outcome = 'ncaa-finalist';
+      next.screen = 'career-complete';
+      pushLog(next, 'NCAA D1 Finalist! Finish Top 6 next run to reach Olympic Trials.', 'neutral');
+      return next;
+    }
+    if (!next.taiwanDecisionMade) {
+      next.screen = 'taiwan-choice';
+      pushLog(next, 'Team Taiwan sent a surprise Olympic offer!', 'accent');
+      return next;
+    }
   }
 
   // Advance to next milestone meet
@@ -1286,6 +1354,21 @@ export function commitToCollege(
   return next;
 }
 
+export function finishMissedRecruiting(prev: CareerState): CareerState {
+  const next: CareerState = {
+    ...prev,
+    outcome: 'missed-recruiting',
+    screen: 'career-complete',
+    log: [...prev.log],
+  };
+  pushLog(
+    next,
+    'Missed Top 25 D1 recruiting cutoff this run — boost stats & GPA for Act 3!',
+    'warn'
+  );
+  return next;
+}
+
 export function chooseNationalBranch(
   prev: CareerState,
   branch: 'usa' | 'taiwan'
@@ -1299,17 +1382,11 @@ export function chooseNationalBranch(
     meetOrder: 12,
     trainingTurnsLeft: getMeetForStep(12, branch).trainingTurnsBefore,
     eventsThisMeet: 0,
-    screen: 'stage-transition',
-    pendingStageTransition: {
-      badge: 'Act 4 • Olympic Run',
-      headline: branch === 'taiwan' ? 'WELCOME TO TEAM TAIWAN!' : 'WELCOME TO TEAM USA!',
-      subtitle:
-        branch === 'taiwan'
-          ? 'Underdog road to Brisbane 2032! (-28% funding, 100% heart)'
-          : 'Road to Brisbane 2032! Top 2 at U.S. Trials punch their ticket.',
-      ctaLabel: "LET'S GO →",
-      theme: branch === 'taiwan' ? TAIWAN_THEME : TEAM_USA_THEME,
-    },
+    trialsSchedule: [],
+    trialsEventIndex: 0,
+    qualifiedOlympicEvents: [],
+    // V8: Pick 1–3 events to attempt at Olympic Trials!
+    screen: 'trials-schedule',
     strokeRatings: { ...prev.strokeRatings },
     log: [...prev.log],
   };
@@ -1317,11 +1394,43 @@ export function chooseNationalBranch(
   pushLog(
     next,
     branch === 'taiwan'
-      ? 'Accepted Team Taiwan offer! Underdog path to the Olympics begins.'
-      : 'Staying with Team USA! All eyes on U.S. Olympic Trials.',
+      ? 'Accepted Team Taiwan offer! Pick your 1–3 Olympic Trials events.'
+      : 'Staying with Team USA! Pick your 1–3 U.S. Olympic Trials events.',
     'accent'
   );
   return next;
+}
+
+export function confirmTrialsSchedule(
+  prev: CareerState,
+  events: PlayableEventId[]
+): CareerState {
+  const schedule = events.slice(0, 3);
+  const count = Math.min(3, Math.max(1, schedule.length)) as 1 | 2 | 3;
+  const startEnergy = BALANCE.olympics.scheduleEnergyByCount[count][0] ?? 100;
+  const isTaiwan = prev.nationalBranch === 'taiwan';
+  return {
+    ...prev,
+    meetOrder: 12,
+    age: 19,
+    trialsSchedule: schedule,
+    trialsEventIndex: 0,
+    qualifiedOlympicEvents: [],
+    primaryEvent: schedule[0] ?? prev.primaryEvent,
+    trainingTurnsLeft: getMeetForStep(12, prev.nationalBranch).trainingTurnsBefore,
+    fatigue: Math.max(10, 100 - startEnergy),
+    screen: 'stage-transition',
+    pendingStageTransition: {
+      badge: 'Act 4 • Olympic Trials',
+      headline: isTaiwan ? 'WELCOME TO TEAM TAIWAN!' : 'WELCOME TO TEAM USA!',
+      subtitle: isTaiwan
+        ? `Qualify by hitting the Olympic Standard in your ${count} event${count === 1 ? '' : 's'}! (-28% funding)`
+        : `Finish Top 2 at U.S. Trials in each event to earn your Brisbane 2032 spot!`,
+      ctaLabel: "LET'S GO →",
+      theme: isTaiwan ? TAIWAN_THEME : TEAM_USA_THEME,
+    },
+    log: [...prev.log],
+  };
 }
 
 export function confirmOlympicSchedule(
@@ -1387,6 +1496,11 @@ export function loadCareerFromStorage(): CareerState | null {
         // Clear stale one-shot toast flags on restore (B30)
         pendingFamilyToast: null,
         pendingStageTransition: parsed.pendingStageTransition ?? null,
+        trialsSchedule: Array.isArray(parsed.trialsSchedule) ? parsed.trialsSchedule : [],
+        trialsEventIndex: typeof parsed.trialsEventIndex === 'number' ? parsed.trialsEventIndex : 0,
+        qualifiedOlympicEvents: Array.isArray(parsed.qualifiedOlympicEvents)
+          ? parsed.qualifiedOlympicEvents
+          : [],
         olympicSchedule: Array.isArray(parsed.olympicSchedule) ? parsed.olympicSchedule : [],
         olympicEventIndex: typeof parsed.olympicEventIndex === 'number' ? parsed.olympicEventIndex : 0,
         olympicMedals: Array.isArray(parsed.olympicMedals) ? parsed.olympicMedals : [],

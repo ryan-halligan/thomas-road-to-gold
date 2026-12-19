@@ -70,10 +70,19 @@ export const LEGACY_PERKS: LegacyPerkDef[] = [
   },
 ];
 
+export type CareerOutcome =
+  | 'olympic-gold'
+  | 'olympic-podium'
+  | 'olympic-finalist'
+  | 'trials-finalist'
+  | 'trials-miss'
+  | 'ncaa-finalist'
+  | 'missed-recruiting';
+
 export interface RunHistoryRecord {
   id: string;
   timestamp: number;
-  outcome: 'olympic-gold' | 'olympic-podium' | 'olympic-finalist' | 'trials-miss';
+  outcome: CareerOutcome;
   actReached: number;
   collegeName: string | null;
   branch: 'usa' | 'taiwan';
@@ -162,15 +171,17 @@ export function computeLegacyPointsForRun(params: {
   meetsCompleted: number;
   rivalWins: number;
   jackpotWins: number;
-  outcome: 'olympic-gold' | 'olympic-podium' | 'olympic-finalist' | 'trials-miss';
+  outcome: CareerOutcome;
   familyMembersPassed: number;
 }): number {
   let pts = params.actReached * 18 + params.meetsCompleted * 6 + params.rivalWins * 8;
   pts += params.jackpotWins * 15;
   pts += params.familyMembersPassed * 5;
-  if (params.outcome === 'olympic-finalist') pts += 35;
-  if (params.outcome === 'olympic-podium') pts += 65;
-  if (params.outcome === 'olympic-gold') pts += 120;
+  if (params.outcome === 'ncaa-finalist') pts += 18;
+  if (params.outcome === 'trials-finalist' || params.outcome === 'trials-miss') pts += 24;
+  if (params.outcome === 'olympic-finalist') pts += 40;
+  if (params.outcome === 'olympic-podium') pts += 70;
+  if (params.outcome === 'olympic-gold') pts += 130;
   return Math.round(pts);
 }
 

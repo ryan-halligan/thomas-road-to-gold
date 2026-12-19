@@ -123,9 +123,9 @@ export const BALANCE = {
    */
   taper: {
     /** Max speed multiplier gain at 100 Taper Peak inside the race engine */
-    maxRaceSpeedBoost: 0.048,
+    maxRaceSpeedBoost: 0.026,
     /** Max projected-time seconds dropped (on a 200yd baseline) at 100 Taper Peak */
-    maxProjectedDrop200Sec: 3.0,
+    maxProjectedDrop200Sec: 1.9,
     /** Threshold shown as "PEAKED" in HUD */
     peakThreshold: 74,
   },
@@ -142,28 +142,31 @@ export const BALANCE = {
     /** Max velocity cap reduction when Heavy Legs is active */
     heavyLegsSpeedPenalty: 0.085,
     /** Projected-time penalty in seconds (200yd) when fatigue > 75 */
-    projectedPenaltyMaxSec: 4.2,
+    projectedPenaltyMaxSec: 4.4,
   },
 
   /**
-   * Deterministic time-drop weights per point gained above Age-14 baseline.
-   * Goldilocks tuning: Act 1–2 fair on Run 1, fierce Act 3 NCAA, ~3–5 runs of perks to Gold!
+   * V8 Realistic Progression Weights (physically believable times across all 4 acts):
+   * - Act 1 (Age 14–15): 1:58 -> 1:53 SCY (200 Back)
+   * - Act 2 (Age 16–17): 1:52 -> 1:46 SCY
+   * - Act 3 (Age 18–19): 1:45 -> 1:39 SCY
+   * - Act 4 (Age 20 LCM): 1:59 -> 1:52.8–1:53.6 LCM Gold (never 1:47!)
    */
   progressionWeights: {
-    speedWeight: 0.125,
-    enduranceWeight: 0.105,
-    underwatersWeight: 0.095,
-    composureWeight: 0.055,
-    strokePrimaryWeight: 0.165,
+    speedWeight: 0.105,
+    enduranceWeight: 0.088,
+    underwatersWeight: 0.08,
+    composureWeight: 0.05,
+    strokePrimaryWeight: 0.16,
     /** Fraction of max 200yd drop applied to 100yd races */
     distanceScale100: 0.48,
   },
 
-  /** Act advancement passive season-growth bumps (natural teenage/college growth) */
+  /** Act advancement passive season-growth bumps (realistic teenage/college progression) */
   actGrowthBonus: {
-    toAct2: { speed: 2.2, endurance: 2.2, underwaters: 1.8, composure: 1.8, strokeAll: 2.2 },
-    toAct3: { speed: 2.6, endurance: 2.6, underwaters: 2.1, composure: 2.1, strokeAll: 2.6 },
-    toAct4: { speed: 1.9, endurance: 1.9, underwaters: 1.7, composure: 1.7, strokeAll: 1.9 },
+    toAct2: { speed: 1.8, endurance: 1.8, underwaters: 1.5, composure: 1.5, strokeAll: 1.8 },
+    toAct3: { speed: 2.2, endurance: 2.2, underwaters: 1.8, composure: 1.8, strokeAll: 2.2 },
+    toAct4: { speed: 1.6, endurance: 1.6, underwaters: 1.4, composure: 1.4, strokeAll: 1.6 },
   },
 
   /** Dual-meet auto-sim reward scale */
@@ -172,22 +175,23 @@ export const BALANCE = {
     fatigueBump: 6,
   },
 
-  /** Recruiting qualification bonus multiplier */
+  /** Recruiting qualification bonus multiplier (allows real 0-offer fail state!) */
   recruiting: {
-    powerPtsPerSecFaster200: 9.8,
+    powerPtsPerSecFaster200: 15.8,
   },
 
   /** Olympic qualification & Multi-Event Gauntlet stamina carry-over */
   olympics: {
     usTrialsTopN: 2,
-    taiwanDirectBerthCutBonusSec: 2.2,
+    ncaaAdvanceTopN: 6,
+    taiwanDirectBerthCutBonusSec: 2.4,
     /** Biting funding penalty (-28% training growth!) */
     taiwanTrainingBuffMult: 0.72,
-    /** Starting Energy % per race depending on how many Olympic events Thomas enters */
+    /** Starting Energy % per race depending on how many events Thomas enters */
     scheduleEnergyByCount: {
       1: [100],
-      2: [95, 78],
-      3: [90, 70, 52],
+      2: [95, 80],
+      3: [92, 74, 56],
     } as Record<1 | 2 | 3, number[]>,
   },
 } as const;
@@ -204,10 +208,10 @@ export const PLAYABLE_EVENTS: Record<PlayableEventId, EventDefinition> = {
     primaryStroke: 'backstroke',
     gameplayTargetSec: 27,
     baselineScySec: 118.01, // 1:58.01
-    olympicGoldScySec: 98.40, // ~1:38.40 SCY equiv (1:53.0 LCM)
+    olympicGoldScySec: 98.65, // ~1:38.65 SCY equiv (~1:53.25 LCM Gold)
     trialsCutScySec: 101.60, // ~1:41.60 SCY equiv
     lcmFactor: 1.148,
-    baselinePowerPts: 778,
+    baselinePowerPts: 675,
   },
   '100-bk': {
     id: '100-bk',
@@ -220,10 +224,10 @@ export const PLAYABLE_EVENTS: Record<PlayableEventId, EventDefinition> = {
     primaryStroke: 'backstroke',
     gameplayTargetSec: 15,
     baselineScySec: 54.90,
-    olympicGoldScySec: 45.20, // ~45.20 SCY equiv (51.8 LCM)
+    olympicGoldScySec: 45.35, // ~45.35 SCY equiv (51.97 LCM)
     trialsCutScySec: 46.85,
     lcmFactor: 1.146,
-    baselinePowerPts: 771,
+    baselinePowerPts: 668,
   },
   '200-fr': {
     id: '200-fr',
@@ -236,10 +240,10 @@ export const PLAYABLE_EVENTS: Record<PlayableEventId, EventDefinition> = {
     primaryStroke: 'freestyle',
     gameplayTargetSec: 26,
     baselineScySec: 113.06, // 1:53.06
-    olympicGoldScySec: 92.80, // ~1:32.80 SCY equiv
+    olympicGoldScySec: 92.95, // ~1:32.95 SCY equiv (~1:45.2 LCM)
     trialsCutScySec: 95.80,
     lcmFactor: 1.132,
-    baselinePowerPts: 629,
+    baselinePowerPts: 615,
   },
   '200-im': {
     id: '200-im',
@@ -252,10 +256,10 @@ export const PLAYABLE_EVENTS: Record<PlayableEventId, EventDefinition> = {
     primaryStroke: 'backstroke', // IM uses blended stroke average in sim.ts
     gameplayTargetSec: 28,
     baselineScySec: 123.21, // 2:03.21
-    olympicGoldScySec: 101.90, // ~1:41.90 SCY equiv
+    olympicGoldScySec: 102.05, // ~1:42.05 SCY equiv (~1:56.8 LCM)
     trialsCutScySec: 105.20,
     lcmFactor: 1.145,
-    baselinePowerPts: 712,
+    baselinePowerPts: 648,
   },
   '200-fl': {
     id: '200-fl',
@@ -268,7 +272,7 @@ export const PLAYABLE_EVENTS: Record<PlayableEventId, EventDefinition> = {
     primaryStroke: 'butterfly',
     gameplayTargetSec: 28,
     baselineScySec: 130.38, // 2:10.38
-    olympicGoldScySec: 100.80, // ~1:40.80 SCY equiv (Uncle Tim's event!)
+    olympicGoldScySec: 101.00, // ~1:41.00 SCY equiv (~1:55.3 LCM)
     trialsCutScySec: 104.20,
     lcmFactor: 1.142,
     baselinePowerPts: 590,

@@ -34,7 +34,7 @@ export interface MeetDefinition {
   targetLabel200Bk?: string;
   blurb: string;
   hasJackpot?: boolean;
-  advanceRequirement: 'finish' | 'top4' | 'top2' | 'gold';
+  advanceRequirement: 'finish' | 'top6' | 'top4' | 'top2' | 'gold';
   trainingTurnsBefore: number;
   branch?: 'usa' | 'taiwan';
   rivals: MeetRivalTemplate[];
@@ -326,10 +326,10 @@ export const MILESTONE_MEETS: MeetDefinition[] = [
     course: 'SCY',
     laneCount: 8,
     playerLaneNumber: 4,
-    difficultyFactor: 0.91,
-    targetLabel200Bk: 'National Title Showdown',
-    blurb: 'Fastest college pool on Earth! Ian Combs, Luke Sandberg & Lucas Waasdorp await.',
-    advanceRequirement: 'finish',
+    difficultyFactor: 0.93,
+    targetLabel200Bk: 'Top 6 Advance to Olympic Trials!',
+    blurb: 'Fastest college pool on Earth! Finish Top 6 to punch your ticket to Olympic Trials.',
+    advanceRequirement: 'top6',
     trainingTurnsBefore: 3,
     rivals: [
       { id: 'ncaa-1', name: 'Toby Grant', shortName: 'T. Grant', team: 'CAL', capColor: '#FDB515', suitColor: '#003262', offset200Sec: 1.9, pacing: 'even', laneNumber: 1 },
@@ -354,7 +354,7 @@ export const MILESTONE_MEETS: MeetDefinition[] = [
     course: 'LCM',
     laneCount: 8,
     playerLaneNumber: 4,
-    difficultyFactor: 0.99,
+    difficultyFactor: 1.0,
     targetLabel200Bk: 'Top 2 Make Team USA for Brisbane 2032!',
     blurb: 'Making Finals ties Uncle Tim. Finishing Top 2 punches your ticket to Brisbane 2032!',
     advanceRequirement: 'top2',
@@ -381,8 +381,8 @@ export const MILESTONE_MEETS: MeetDefinition[] = [
     course: 'LCM',
     laneCount: 8,
     playerLaneNumber: 4,
-    difficultyFactor: 0.79,
-    targetLabel200Bk: 'Top 2 Earn Team Taiwan Berth for Brisbane 2032',
+    difficultyFactor: 0.88,
+    targetLabel200Bk: 'Beat Team Taiwan Olympic Standard for Brisbane 2032!',
     blurb: 'Represent Team Taiwan! Tough training funding (-28%), huge underdog heart.',
     advanceRequirement: 'top2',
     trainingTurnsBefore: 2,
@@ -408,7 +408,7 @@ export const MILESTONE_MEETS: MeetDefinition[] = [
     course: 'LCM',
     laneCount: 8,
     playerLaneNumber: 4,
-    difficultyFactor: 1.07, // Truly world-class — ~3-5 runs of perks to capture Gold!
+    difficultyFactor: 1.02, // Realistic ~1:52.8–1:53.4 LCM Gold — tough uphill battle across runs!
     targetLabel200Bk: 'WIN BRISBANE 2032 GOLD',
     blurb: 'Brisbane 2032 Olympic Games! Peak taper, smart pacing & gold turns are everything!',
     advanceRequirement: 'gold',
