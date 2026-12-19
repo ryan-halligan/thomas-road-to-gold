@@ -112,6 +112,10 @@ export interface MetaProgress {
   /** V7: 12 Personal "Halligan Dynasty" Achievement Badges */
   unlockedAchievements: string[];
   seenIntro: boolean;
+  /** V9: Christmas Morning keepsake ending shown once on first Olympic Gold */
+  seenChristmasEnding?: boolean;
+  /** V9: Personal unfinished-business hook shown on the Title Screen after a completed run */
+  lastUnfinishedGoal?: string | null;
 }
 
 export function createDefaultMeta(): MetaProgress {
@@ -129,6 +133,8 @@ export function createDefaultMeta(): MetaProgress {
     awardedRunIds: [],
     unlockedAchievements: [],
     seenIntro: false,
+    seenChristmasEnding: false,
+    lastUnfinishedGoal: null,
   };
 }
 
@@ -208,7 +214,8 @@ export function isRunAlreadyAwarded(meta: MetaProgress, runId: string): boolean 
 export function recordCompletedRun(
   meta: MetaProgress,
   record: RunHistoryRecord,
-  runBestTimesScy: Partial<Record<PlayableEventId, number>>
+  runBestTimesScy: Partial<Record<PlayableEventId, number>>,
+  lastUnfinishedGoal?: string | null
 ): MetaProgress {
   // B03: Strict idempotency guard — never double-award LP, runs, or medals on reload!
   if (isRunAlreadyAwarded(meta, record.id)) {
@@ -242,6 +249,8 @@ export function recordCompletedRun(
     highestFamilyRank: Math.min(meta.highestFamilyRank, record.familyRankReached),
     runHistory: [record, ...meta.runHistory].slice(0, 15),
     awardedRunIds: [...meta.awardedRunIds, record.id].slice(-60),
+    lastUnfinishedGoal:
+      lastUnfinishedGoal !== undefined ? lastUnfinishedGoal : (meta.lastUnfinishedGoal ?? null),
   };
   saveMetaProgress(next);
   return next;
@@ -250,6 +259,13 @@ export function recordCompletedRun(
 export function markIntroSeen(meta: MetaProgress): MetaProgress {
   if (meta.seenIntro) return meta;
   const next: MetaProgress = { ...meta, seenIntro: true };
+  saveMetaProgress(next);
+  return next;
+}
+
+export function markChristmasEndingSeen(meta: MetaProgress): MetaProgress {
+  if (meta.seenChristmasEnding) return meta;
+  const next: MetaProgress = { ...meta, seenChristmasEnding: true };
   saveMetaProgress(next);
   return next;
 }

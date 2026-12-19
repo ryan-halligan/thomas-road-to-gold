@@ -16,6 +16,7 @@ export type RaceSoundEvent =
   | 'stumble'
   | 'turn-gold'
   | 'turn-good'
+  | 'perfect-breakout'
   | 'photo-finish'
   | 'roar-start'
   | 'roar-stop'
@@ -225,6 +226,8 @@ export interface SwimmerState {
   underwater: boolean;
   underwaterTimer: number;
   underwaterBoost: number;
+  /** V9: Illuminated golden-cyan wake after a Gold Flip Turn until breakout */
+  perfectBreakoutActive?: boolean;
   finished: boolean;
   finishRealTimeSec: number | null;
   finishOfficialTimeSec: number | null;
@@ -332,6 +335,13 @@ export interface RaceState {
   photoFinishTriggered: boolean;
   photoFinishTimer: number;
   crowdRoarStarted: boolean;
+  /** V9: Chase the Red Split — live lap split vs pace target flash */
+  lastSplitFlash: {
+    id: number;
+    splitSec: number;
+    deltaSec: number;
+    distanceLabel: string;
+  } | null;
   /** Pure queue of audio cues consumed by PoolCanvas (keeps engine headless-safe!) */
   soundQueue: RaceSoundEvent[];
 }
@@ -521,6 +531,7 @@ export function createRaceState(config: RaceConfig): RaceState {
         underwater: false,
         underwaterTimer: 0,
         underwaterBoost: 0,
+        perfectBreakoutActive: false,
         finished: false,
         finishRealTimeSec: null,
         finishOfficialTimeSec: null,
@@ -639,6 +650,7 @@ export function createRaceState(config: RaceConfig): RaceState {
     photoFinishTriggered: false,
     photoFinishTimer: 0,
     crowdRoarStarted: false,
+    lastSplitFlash: null,
     soundQueue: [],
   };
 }
@@ -886,13 +898,24 @@ function executeTurn(state: RaceState, player: SwimmerState, grade: TurnGrade): 
 
   const prevTotal = player.splits.reduce((acc, sp) => acc + sp.splitSec, 0);
   const splitOfficial = Math.max(0.1, state.officialClockSec - prevTotal);
+  const distLabel = `${completedLength * state.config.yardsPerVisualLength}`;
   player.splits.push({
     lengthIndex: completedLength,
-    distanceLabel: `${completedLength * state.config.yardsPerVisualLength}`,
+    distanceLabel: distLabel,
     officialTimeSec: state.officialClockSec,
     splitSec: splitOfficial,
     stroke: completedStroke,
   });
+
+  // V9: Chase the Red Split — live lap split vs virtual pace line / target pace
+  const targetTotalSec = state.config.recordLine?.targetTimeSec ?? state.config.playerTargetTimeSec;
+  const targetLapSplit = targetTotalSec / Math.max(1, state.config.visualLengths);
+  state.lastSplitFlash = {
+    id: state.nextPopupId++,
+    splitSec: Number(splitOfficial.toFixed(2)),
+    deltaSec: Number((splitOfficial - targetLapSplit).toFixed(2)),
+    distanceLabel: distLabel,
+  };
 
   player.lengthIndex += 1;
   player.direction = player.direction === 1 ? -1 : 1;
@@ -909,6 +932,7 @@ function executeTurn(state: RaceState, player: SwimmerState, grade: TurnGrade): 
   const uwScale = 1.0 + (state.config.stats.underwaters - 72) * 0.0025;
   const perkGoldMult = state.config.goldTurnBoostMult ?? 1.0;
   player.underwater = true;
+  player.perfectBreakoutActive = grade === 'gold';
   if (grade === 'gold') {
     player.underwaterBoost = 1.04 * uwScale * perkGoldMult;
     player.underwaterTimer = 1.48;
@@ -1299,7 +1323,7 @@ export function stepRace(state: RaceState, dt: number): void {
     state.soundQueue.push('roar-start');
   }
 
-  // Pack 1: Trigger Photo-Finish slow-mo in final 6% if nearest rival is within ~0.18s!
+  // V9: Trigger Photo-Finish slow-mo in final 6% ONLY if an unfinished non-ghost rival will touch within ~0.18s!
   if (
     isFinalLap &&
     !state.photoFinishTriggered &&
@@ -1307,9 +1331,11 @@ export function stepRace(state: RaceState, dt: number): void {
     !player.finished
   ) {
     let minGapSec = 99;
+    const remPlayer = (1 - player.lengthProgress) / Math.max(0.05, player.speed);
     for (const s of state.swimmers) {
-      if (s.isPlayer) continue;
-      const gapSec = Math.abs(((s.progress - player.progress) / player.baseSpeed) * ratio);
+      if (s.isPlayer || s.finished || s.isGhost) continue;
+      const remRival = (state.config.visualLengths - s.progress) / Math.max(0.05, s.speed);
+      const gapSec = Math.abs(remRival - remPlayer) * ratio;
       if (gapSec < minGapSec) minGapSec = gapSec;
     }
     if (minGapSec <= 0.18) {
@@ -1362,7 +1388,13 @@ export function stepRace(state: RaceState, dt: number): void {
       player.speed += (targetUwSpeed - player.speed) * Math.min(1, effDt * 4.5);
       if (player.lengthProgress >= UNDERWATER_DISTANCE || player.underwaterTimer <= 0) {
         player.underwater = false;
-        spawnSplashBurst(state, player, 10, 'ripple');
+        if (player.perfectBreakoutActive) {
+          player.perfectBreakoutActive = false;
+          state.soundQueue.push('perfect-breakout');
+          spawnSplashBurst(state, player, 16, 'gold');
+        } else {
+          spawnSplashBurst(state, player, 10, 'ripple');
+        }
       }
     } else {
       const heavyDrag = state.heavyLegsActive ? BALANCE.fatigue.heavyLegsDragMult : 1.0;

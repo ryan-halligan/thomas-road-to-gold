@@ -171,9 +171,11 @@ function drainSoundQueue(queue: RaceSoundEvent[], isOlympic = false): void {
     const ev = queue.shift()!;
     switch (ev) {
       case 'set':
+        swimAudio.setTakeYourMarkSilence(true);
         swimAudio.playSetTone();
         break;
       case 'beep':
+        swimAudio.setTakeYourMarkSilence(false);
         swimAudio.playStartBeep(isOlympic);
         break;
       case 'splash-light':
@@ -193,6 +195,9 @@ function drainSoundQueue(queue: RaceSoundEvent[], isOlympic = false): void {
         break;
       case 'turn-good':
         swimAudio.playGoodTurn();
+        break;
+      case 'perfect-breakout':
+        swimAudio.playPerfectBreakout();
         break;
       case 'photo-finish':
         swimAudio.playPhotoFinish();
@@ -292,14 +297,15 @@ function drawBroadcastSwimmer(
 
   // Waterline drop shadow / submerged glow
   if (s.underwater) {
+    const goldBreakout = Boolean(s.isPlayer && s.perfectBreakoutActive);
     ctx.save();
-    ctx.globalAlpha = 0.42;
-    ctx.fillStyle = '#38BDF8';
+    ctx.globalAlpha = goldBreakout ? 0.62 : 0.42;
+    ctx.fillStyle = goldBreakout ? '#FACC15' : '#38BDF8';
     ctx.beginPath();
-    ctx.ellipse(-4, 2, 34, 9, 0, 0, Math.PI * 2);
+    ctx.ellipse(-4, 2, goldBreakout ? 40 : 34, goldBreakout ? 11 : 9, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
-    ctx.globalAlpha = 0.72;
+    ctx.globalAlpha = 0.78;
   } else {
     ctx.fillStyle = 'rgba(4, 28, 48, 0.32)';
     ctx.beginPath();
@@ -340,21 +346,30 @@ function drawBroadcastSwimmer(
   if (s.speed > 0.01) {
     ctx.save();
     if (s.underwater) {
-      // Sleek trailing aqua/white streamline dolphin-kick bubble stream
-      ctx.strokeStyle = 'rgba(186, 230, 253, 0.55)';
-      ctx.lineWidth = 2.1;
+      const goldBreakout = Boolean(s.isPlayer && s.perfectBreakoutActive);
+      const boostReach = goldBreakout ? 12 + (s.underwaterBoost ?? 0) * 18 : 0;
+      // Sleek trailing aqua/white (or golden-cyan on Perfect Breakout!) streamline dolphin-kick bubble stream
+      ctx.strokeStyle = goldBreakout ? 'rgba(250, 204, 21, 0.78)' : 'rgba(186, 230, 253, 0.55)';
+      ctx.lineWidth = goldBreakout ? 2.8 : 2.1;
       ctx.beginPath();
       ctx.moveTo(-18, -3);
-      ctx.quadraticCurveTo(-36, Math.sin(animTime * 22 + s.laneIndex) * 5, -56 - speedRatio * 18, -2);
+      ctx.quadraticCurveTo(-36, Math.sin(animTime * 22 + s.laneIndex) * 5, -56 - boostReach - speedRatio * 18, -2);
       ctx.moveTo(-18, 4);
-      ctx.quadraticCurveTo(-36, Math.cos(animTime * 22 + s.laneIndex) * 5, -56 - speedRatio * 18, 5);
+      ctx.quadraticCurveTo(-36, Math.cos(animTime * 22 + s.laneIndex) * 5, -56 - boostReach - speedRatio * 18, 5);
       ctx.stroke();
 
-      for (let b = 0; b < 7; b++) {
+      const bCount = goldBreakout ? 9 : 7;
+      for (let b = 0; b < bCount; b++) {
         const bx = -22 - b * (7 + speedRatio * 2.5) - ((animTime * 68 + b * 11) % 14);
         const by = Math.sin(animTime * 19 + b * 1.3 + s.laneIndex) * (3 + b * 0.65);
-        const r = Math.max(1.2, 3.6 - b * 0.32);
-        ctx.fillStyle = b % 2 === 0 ? 'rgba(224, 242, 254, 0.72)' : 'rgba(56, 189, 248, 0.52)';
+        const r = Math.max(1.2, (goldBreakout ? 4.1 : 3.6) - b * 0.32);
+        ctx.fillStyle = goldBreakout
+          ? b % 2 === 0
+            ? 'rgba(250, 204, 21, 0.85)'
+            : 'rgba(56, 189, 248, 0.72)'
+          : b % 2 === 0
+            ? 'rgba(224, 242, 254, 0.72)'
+            : 'rgba(56, 189, 248, 0.52)';
         ctx.beginPath();
         ctx.arc(bx, by, r, 0, Math.PI * 2);
         ctx.fill();
@@ -597,15 +612,18 @@ export function PoolCanvas({
   const [activePress, setActivePress] = useState<'L' | 'R' | 'ACTION' | null>(null);
   const [tapRipple, setTapRipple] = useState<{ side: 'L' | 'R' | 'ACTION'; id: number } | null>(null);
   const [commentary, setCommentary] = useState<{ id: number; text: string } | null>(null);
+  const [splitFlash, setSplitFlash] = useState<{ id: number; splitSec: number; deltaSec: number; distanceLabel: string } | null>(null);
   const rippleIdRef = useRef(0);
+  const lastSplitIdRef = useRef(0);
   const cadenceChimeTimerRef = useRef(0);
   const cadenceChimeStepRef = useRef(0);
   const commCooldownRef = useRef(0);
-  const commFlagsRef = useRef<{ dive: boolean; lastGoldCount: number; surged: boolean; photo: boolean }>({
+  const commFlagsRef = useRef<{ dive: boolean; lastGoldCount: number; surged: boolean; photo: boolean; halliganKick: boolean }>({
     dive: false,
     lastGoldCount: 0,
     surged: false,
     photo: false,
+    halliganKick: false,
   });
 
   const postCommentary = (text: string, nowSec: number) => {
@@ -621,9 +639,17 @@ export function PoolCanvas({
   }, [commentary]);
 
   useEffect(() => {
-    commFlagsRef.current = { dive: false, lastGoldCount: 0, surged: false, photo: false };
+    if (!splitFlash) return;
+    const t = setTimeout(() => setSplitFlash(null), 1700);
+    return () => clearTimeout(t);
+  }, [splitFlash]);
+
+  useEffect(() => {
+    commFlagsRef.current = { dive: false, lastGoldCount: 0, surged: false, photo: false, halliganKick: false };
     commCooldownRef.current = -10;
+    lastSplitIdRef.current = 0;
     setCommentary(null);
+    setSplitFlash(null);
   }, [raceVersion]);
 
   const fireTapRipple = (side: 'L' | 'R' | 'ACTION') => {
@@ -727,7 +753,9 @@ export function PoolCanvas({
           ? 1.08
           : state.photoFinishActive
             ? 1.07
-            : 1.02;
+            : commFlagsRef.current.halliganKick && state.phase === 'racing'
+              ? 1.06
+              : 1.02;
       const targetPanX =
         state.phase === 'set'
           ? W * 0.032
@@ -1351,10 +1379,28 @@ export function PoolCanvas({
           Boolean(state.config.isOlympicArena || state.config.title.includes('Brisbane 2032'))
         );
         const activePlayer = getPlayerSwimmer(state);
-        // V7: Dynamic Live Broadcast Commentary Callouts (punchy, rate-limited)
+        // V9: Chase the Red Split flash (takes priority over commentary pill)
+        if (state.lastSplitFlash && state.lastSplitFlash.id !== lastSplitIdRef.current) {
+          lastSplitIdRef.current = state.lastSplitFlash.id;
+          setSplitFlash(state.lastSplitFlash);
+          setCommentary(null);
+        }
+        // V7 + V9: Dynamic Live Broadcast Commentary & Halligan Kick
         if (state.phase === 'racing' && activePlayer) {
           const cf = commFlagsRef.current;
-          if (!cf.dive && activePlayer.reactionTimeSec !== null && activePlayer.reactionTimeSec <= 0.22 && activePlayer.underwater) {
+          if (
+            !cf.halliganKick &&
+            activePlayer.progress >= state.config.visualLengths - 0.5 &&
+            activePlayer.stamina >= 22 &&
+            state.swimmers.some(
+              (s) => !s.isPlayer && !s.isGhost && Math.abs(s.progress - activePlayer.progress) <= 0.18
+            )
+          ) {
+            cf.halliganKick = true;
+            swimAudio.boostCrowdRoar();
+            commCooldownRef.current = -10;
+            postCommentary('BRING IT HOME, THOMAS!', animTime);
+          } else if (!cf.dive && activePlayer.reactionTimeSec !== null && activePlayer.reactionTimeSec <= 0.22 && activePlayer.underwater) {
             cf.dive = true;
             postCommentary('Rocket underwater off the wall!', animTime);
           } else if (state.tracker.turnsGold > cf.lastGoldCount) {
@@ -1415,6 +1461,7 @@ export function PoolCanvas({
     return () => {
       cancelAnimationFrame(rafId);
       swimAudio.stopCrowdRoar();
+      swimAudio.setTakeYourMarkSilence(false);
     };
   }, [raceStateRef, onFinish]);
 
@@ -1741,8 +1788,22 @@ export function PoolCanvas({
           </div>
         )}
 
+        {/* V9: Chase the Red Split Live Touchpad Delta Pill (takes priority over commentary) */}
+        {splitFlash && hud.phase === 'racing' && (
+          <div
+            key={`sp-${splitFlash.id}`}
+            className={`animate-stat-pop pointer-events-none absolute bottom-10 left-1/2 z-20 max-w-[calc(100%-24px)] px-3 py-1 rounded-full border text-[10px] sm:text-[11px] font-black uppercase tracking-wider omega-digits shadow-2xl whitespace-nowrap truncate ${
+              splitFlash.deltaSec <= 0
+                ? 'bg-emerald-950/92 border-emerald-400 text-emerald-200'
+                : 'bg-rose-950/92 border-rose-400 text-rose-200'
+            }`}
+          >
+            ⏱ {splitFlash.distanceLabel}: {splitFlash.splitSec.toFixed(2)} ({splitFlash.deltaSec <= 0 ? '' : '+'}{splitFlash.deltaSec.toFixed(2)})
+          </div>
+        )}
+
         {/* V7: Dynamic Live Broadcast Commentary Callout Pill (auto-fades ~1.8s, never covers swimmers) */}
-        {commentary && hud.phase === 'racing' && (
+        {!splitFlash && commentary && hud.phase === 'racing' && (
           <div
             key={commentary.id}
             className="animate-stat-pop pointer-events-none absolute bottom-10 left-1/2 z-20 max-w-[calc(100%-24px)] px-3 py-1 rounded-full bg-black/86 border border-amber-300/80 text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-amber-200 shadow-2xl whitespace-nowrap truncate"

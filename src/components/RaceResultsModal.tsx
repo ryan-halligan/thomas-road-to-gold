@@ -19,6 +19,10 @@ interface RaceResultsModalProps {
   isOlympicFinal?: boolean;
   /** V8 Director's Cut: Tailors post-meet headlines for Team Taiwan */
   isTaiwanBranch?: boolean;
+  /** V9: Authoritative Trials qualification boolean (handles Taiwan standard vs USA top-2) */
+  qualified?: boolean;
+  /** V9: Official Team Taiwan Olympic time standard in seconds when on Taiwan Trials */
+  taiwanStandardSec?: number | null;
   trialsTeamLabel?: string;
   primaryButtonLabel: string;
   onPrimaryAction: () => void;
@@ -37,6 +41,8 @@ export function RaceResultsModal({
   isTrialsMeet = false,
   isOlympicFinal = false,
   isTaiwanBranch = false,
+  qualified,
+  taiwanStandardSec = null,
   trialsTeamLabel = 'TEAM USA',
   primaryButtonLabel,
   onPrimaryAction,
@@ -76,27 +82,39 @@ export function RaceResultsModal({
     return backH > 0 && backH < frontH;
   })();
 
-  // W06: Compute exact margin to 2nd-place Olympic Trials berth in integer hundredths
+  // W06 + V9: Compute exact Olympic Trials margin (Taiwan time standard vs USA Top-2)
   const trialsMargin = (() => {
-    if (!isTrialsMeet || result.standings.length < 2) return null;
+    if (!isTrialsMeet) return null;
+    const playerH = Math.round(result.officialTimeSec * 100);
+    if (isTaiwanBranch && taiwanStandardSec) {
+      const stdH = Math.round(taiwanStandardSec * 100);
+      const isQual = qualified ?? playerH <= stdH;
+      if (isQual) {
+        const aheadSec = Math.max(0, (stdH - playerH) / 100);
+        return { qualified: true, flag: '🇹🇼', text: `QUALIFIED BY ${aheadSec.toFixed(2)}s!` };
+      }
+      const offSec = Math.max(0.01, (playerH - stdH) / 100);
+      return { qualified: false, flag: '⏱', text: `${offSec.toFixed(2)}s OFF TEAM TAIWAN STANDARD` };
+    }
+    if (result.standings.length < 2) return null;
     const second = result.standings[1];
     const third = result.standings[2];
-    const playerH = Math.round(result.officialTimeSec * 100);
-    if (result.rank <= 2) {
+    const isQual = qualified ?? result.rank <= 2;
+    if (isQual) {
       const refH = third ? Math.round(third.officialTimeSec * 100) : playerH;
       const aheadSec = Math.max(0, (refH - playerH) / 100);
-      return { qualified: true, text: `QUALIFIED BY ${aheadSec.toFixed(2)}s!` };
+      return { qualified: true, flag: '🇺🇸', text: `QUALIFIED BY ${aheadSec.toFixed(2)}s!` };
     }
     const cutoffH = Math.round(second.officialTimeSec * 100);
     const offSec = Math.max(0.01, (playerH - cutoffH) / 100);
-    return { qualified: false, text: `${offSec.toFixed(2)}s OFF ${trialsTeamLabel}` };
+    return { qualified: false, flag: '⏱', text: `${offSec.toFixed(2)}s OFF ${trialsTeamLabel}` };
   })();
 
   const shouldCelebrateConfetti = Boolean(
     (prDropSec && prDropSec > 0.01) ||
       newCutLabel ||
       (isOlympicFinal && result.rank <= 3) ||
-      (isTrialsMeet && result.rank <= 2)
+      (isTrialsMeet && (qualified ?? result.rank <= 2))
   );
 
   const breakingHeadline = buildMeetHeadline({
@@ -106,6 +124,7 @@ export function RaceResultsModal({
     isOlympicFinal,
     isTrialsMeet,
     isTaiwanBranch,
+    qualified,
     newCutLabel,
     prDropSec,
   });
@@ -205,8 +224,7 @@ export function RaceResultsModal({
                   : 'bg-rose-950/70 border-rose-400 text-rose-200'
               }`}
             >
-              {trialsMargin.qualified ? '🇺🇸 ' : '⏱ '}
-              {trialsMargin.text}
+              {trialsMargin.flag} {trialsMargin.text}
             </div>
           )}
 
@@ -336,7 +354,7 @@ export function RaceResultsModal({
                 <div
                   key={`${row.laneNumber}-${row.name}`}
                   className={`flex items-center justify-between px-3 py-1.5 text-xs border-b last:border-b-0 ${
-                    isTrialsMeet && idx === 1
+                    isTrialsMeet && !isTaiwanBranch && idx === 1
                       ? 'border-b-2 border-amber-400'
                       : 'border-white/10'
                   } ${
@@ -351,7 +369,7 @@ export function RaceResultsModal({
                     <span className="omega-digits w-4 opacity-70">{idx + 1}.</span>
                     <span className="truncate">{row.name}</span>
                     <span className="text-[10px] opacity-65 shrink-0">({row.team})</span>
-                    {isTrialsMeet && idx === 1 && (
+                    {isTrialsMeet && !isTaiwanBranch && idx === 1 && (
                       <span className="shrink-0 px-1.5 py-0.2 rounded bg-amber-400/25 text-amber-300 text-[8px] font-black uppercase">
                         Cut Line
                       </span>

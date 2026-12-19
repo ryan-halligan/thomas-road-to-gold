@@ -114,6 +114,7 @@ export interface CareerState {
     message: string;
     prDropSec?: number | null;
     newCutLabel?: string | null;
+    taiwanStandardSec?: number | null;
   } | null;
   lastDualRecap: string | null;
   outcome: CareerOutcome | null;
@@ -726,10 +727,12 @@ export function buildRaceConfigForMeet(career: CareerState): RaceConfig {
           : meet.order <= 11
             ? { label: 'NCAA A', targetTimeSec: cutTimeForCourse('ncaa-a') }
             : meet.order === 12
-              ? { label: 'TRIALS', targetTimeSec: cutTimeForCourse('trials') }
+              ? career.nationalBranch === 'taiwan'
+                ? { label: 'TWN STD', targetTimeSec: getTaiwanOlympicStandardLcm(activeEventId) }
+                : { label: 'TRIALS', targetTimeSec: cutTimeForCourse('trials') }
               : {
-                  label: 'WR',
-                  targetTimeSec: Number((leaderTargetSec - 0.55).toFixed(2)),
+                  label: 'GOLD PACE',
+                  targetTimeSec: leaderTargetSec,
                 };
 
   return {
@@ -867,6 +870,28 @@ export function buildOlympic4x100MedleyRelaySpec(career: CareerState): RelaySpec
   const gearFx = getEquippedSuitEffects(career.equippedSuitId, career.unlockedGear);
   const goldTurnBoostMult = career.activePerks?.includes('bowman-underwaters') ? 1.15 : 1.0;
   const staminaRecoveryMult = career.activePerks?.includes('uncle-tim-mindset') ? 1.12 : 1.0;
+
+  // V9: Single synchronized 7-rival roster so lane walkout & final standings match 1-to-1
+  const olympicRivalRoster = isTaiwan
+    ? [
+        { id: 'oly-rl-hun', name: 'Hubert Kós', shortName: 'H. Kós', team: 'HUN', label: 'Hungary', capColor: '#16A34A', suitColor: '#111827', targetTimeSec: 52.35, pacing: 'negative' as const, laneNumber: 1, totalSec: 208.8 },
+        { id: 'oly-rl-gbr', name: 'Oliver Morgan', shortName: 'O. Morgan', team: 'GBR', label: 'Great Britain', capColor: '#1D4ED8', suitColor: '#DC2626', targetTimeSec: 52.65, pacing: 'frontHalf' as const, laneNumber: 2, totalSec: 210.2 },
+        { id: 'oly-rl-usa', name: 'Jay Litherland', shortName: 'J. Litherland', team: 'USA', label: 'United States', capColor: '#DC2626', suitColor: '#111827', targetTimeSec: 52.1, pacing: 'negative' as const, laneNumber: 3, isMainRival: true, totalSec: 207.7 },
+        { id: 'oly-rl-rsa', name: 'Pieter Coetze', shortName: 'P. Coetze', team: 'RSA', label: 'South Africa', capColor: '#15803D', suitColor: '#FACC15', targetTimeSec: 52.5, pacing: 'frontHalf' as const, laneNumber: 5, totalSec: 211.6 },
+        { id: 'oly-rl-fra', name: 'Yohann Ndoye', shortName: 'Y. Ndoye', team: 'FRA', label: 'France', capColor: '#2563EB', suitColor: '#1E293B', targetTimeSec: 52.8, pacing: 'even' as const, laneNumber: 6, totalSec: 210.8 },
+        { id: 'oly-rl-aus', name: 'Isaac Cooper', shortName: 'I. Cooper', team: 'AUS', label: 'Australia', capColor: '#EAB308', suitColor: '#14532D', targetTimeSec: 52.95, pacing: 'frontHalf' as const, laneNumber: 7, totalSec: 209.5 },
+        { id: 'oly-rl-jpn', name: 'Riku Matsuyama', shortName: 'R. Matsuyama', team: 'JPN', label: 'Japan', capColor: '#E11D48', suitColor: '#0F172A', targetTimeSec: 53.2, pacing: 'negative' as const, laneNumber: 8, totalSec: 212.9 },
+      ]
+    : [
+        { id: 'oly-rl-ger', name: 'Lukas Märtens', shortName: 'L. Märtens', team: 'GER', label: 'Germany', capColor: '#F59E0B', suitColor: '#111827', targetTimeSec: 53.35, pacing: 'even' as const, laneNumber: 1, totalSec: 212.8 },
+        { id: 'oly-rl-gbr', name: 'Oliver Morgan', shortName: 'O. Morgan', team: 'GBR', label: 'Great Britain', capColor: '#1D4ED8', suitColor: '#DC2626', targetTimeSec: 52.65, pacing: 'frontHalf' as const, laneNumber: 2, totalSec: 209.9 },
+        { id: 'oly-rl-hun', name: 'Hubert Kós', shortName: 'H. Kós', team: 'HUN', label: 'Hungary', capColor: '#DC2626', suitColor: '#111827', targetTimeSec: 52.1, pacing: 'negative' as const, laneNumber: 3, isMainRival: true, totalSec: 208.7 },
+        { id: 'oly-rl-rsa', name: 'Pieter Coetze', shortName: 'P. Coetze', team: 'RSA', label: 'South Africa', capColor: '#15803D', suitColor: '#FACC15', targetTimeSec: 52.5, pacing: 'frontHalf' as const, laneNumber: 5, totalSec: 211.1 },
+        { id: 'oly-rl-fra', name: 'Yohann Ndoye', shortName: 'Y. Ndoye', team: 'FRA', label: 'France', capColor: '#2563EB', suitColor: '#1E293B', targetTimeSec: 52.8, pacing: 'even' as const, laneNumber: 6, totalSec: 210.3 },
+        { id: 'oly-rl-aus', name: 'Isaac Cooper', shortName: 'I. Cooper', team: 'AUS', label: 'Australia', capColor: '#EAB308', suitColor: '#14532D', targetTimeSec: 52.95, pacing: 'frontHalf' as const, laneNumber: 7, totalSec: 209.4 },
+        { id: 'oly-rl-jpn', name: 'Riku Matsuyama', shortName: 'R. Matsuyama', team: 'JPN', label: 'Japan', capColor: '#E11D48', suitColor: '#0F172A', targetTimeSec: 53.2, pacing: 'negative' as const, laneNumber: 8, totalSec: 212.0 },
+      ];
+
   return {
     id: 'olympic-4x100mr',
     title: isTaiwan ? 'Team Taiwan 4×100 Medley Relay' : 'Team USA 4×100 Medley Relay',
@@ -908,16 +933,7 @@ export function buildOlympic4x100MedleyRelaySpec(career: CareerState): RelaySpec
       hasMirroredGoggles: gearFx.hasMirroredGoggles,
       suitVisualTier: gearFx.suitVisualTier,
       isOlympicArena: true,
-      // Full fixed 8-nation field (zero duplicate FIN placeholders in walkout — B20)
-      rivals: [
-        { id: 'oly-rl-ger', name: 'Lukas Märtens', shortName: 'L. Märtens', team: 'GER', capColor: '#F59E0B', suitColor: '#111827', targetTimeSec: 53.35, pacing: 'even', laneNumber: 1 },
-        { id: 'oly-rl-gbr', name: 'Oliver Morgan', shortName: 'O. Morgan', team: 'GBR', capColor: '#1D4ED8', suitColor: '#DC2626', targetTimeSec: 52.65, pacing: 'frontHalf', laneNumber: 2 },
-        { id: 'oly-rl-1', name: isTaiwan ? 'Jay Litherland' : 'Hubert Kós', shortName: isTaiwan ? 'J. Litherland' : 'H. Kós', team: isTaiwan ? 'USA' : 'HUN', capColor: '#DC2626', suitColor: '#111827', targetTimeSec: 52.1, pacing: 'negative', laneNumber: 3, isMainRival: true },
-        { id: 'oly-rl-2', name: 'Pieter Coetze', shortName: 'P. Coetze', team: 'RSA', capColor: '#15803D', suitColor: '#FACC15', targetTimeSec: 52.5, pacing: 'frontHalf', laneNumber: 5 },
-        { id: 'oly-rl-3', name: 'Yohann Ndoye', shortName: 'Y. Ndoye', team: 'FRA', capColor: '#2563EB', suitColor: '#1E293B', targetTimeSec: 52.8, pacing: 'even', laneNumber: 6 },
-        { id: 'oly-rl-aus', name: 'Isaac Cooper', shortName: 'I. Cooper', team: 'AUS', capColor: '#EAB308', suitColor: '#14532D', targetTimeSec: 52.95, pacing: 'frontHalf', laneNumber: 7 },
-        { id: 'oly-rl-jpn', name: 'Riku Matsuyama', shortName: 'R. Matsuyama', team: 'JPN', capColor: '#E11D48', suitColor: '#0F172A', targetTimeSec: 53.2, pacing: 'negative', laneNumber: 8 },
-      ],
+      rivals: olympicRivalRoster.map(({ label: _l, totalSec: _t, ...rival }) => rival),
       seed: career.createdAt + 4100,
     },
     legs2to4: isTaiwan
@@ -931,25 +947,11 @@ export function buildOlympic4x100MedleyRelaySpec(career: CareerState): RelaySpec
           { strokeLabel: 'FLY', ourName: 'Caeleb Dressel', ourSplitTargetSec: 50.2, rivalName: 'HUN Fly', rivalSplitTargetSec: 50.4 },
           { strokeLabel: 'FREE', ourName: 'Hunter Armstrong', ourSplitTargetSec: 47.2, rivalName: 'HUN Free', rivalSplitTargetSec: 47.3 },
         ],
-    rivalTeamTotals: isTaiwan
-      ? [
-          { team: 'USA', label: 'United States', totalSec: 207.7 },
-          { team: 'HUN', label: 'Hungary', totalSec: 208.8 },
-          { team: 'AUS', label: 'Australia', totalSec: 209.5 },
-          { team: 'GBR', label: 'Great Britain', totalSec: 210.2 },
-          { team: 'FRA', label: 'France', totalSec: 210.8 },
-          { team: 'RSA', label: 'South Africa', totalSec: 211.6 },
-          { team: 'JPN', label: 'Japan', totalSec: 212.9 },
-        ]
-      : [
-          { team: 'HUN', label: 'Hungary', totalSec: 208.7 },
-          { team: 'AUS', label: 'Australia', totalSec: 209.4 },
-          { team: 'GBR', label: 'Great Britain', totalSec: 209.9 },
-          { team: 'FRA', label: 'France', totalSec: 210.3 },
-          { team: 'RSA', label: 'South Africa', totalSec: 211.1 },
-          { team: 'JPN', label: 'Japan', totalSec: 212.0 },
-          { team: 'GER', label: 'Germany', totalSec: 212.8 },
-        ],
+    rivalTeamTotals: olympicRivalRoster.map((r) => ({
+      team: r.team,
+      label: r.label,
+      totalSec: r.totalSec,
+    })),
   };
 }
 
@@ -1040,7 +1042,8 @@ export function recordMeetResult(
     }
   }
   const newCut = getNewlyAchievedCut(racedEventId, prevBestScy, scyEquiv);
-  const newCutLabel = newCut?.label ?? null;
+  // V9: Suppress obsolete age-group/NCAA/Trials cut badges at the Olympic Finals (#13)
+  const newCutLabel = meet.order === 13 ? null : (newCut?.label ?? null);
 
   // Auto-unlock Gear Locker upgrades by milestone & Futures threshold even if skipped straight past (B26)
   const futuresCutScy =
@@ -1050,9 +1053,6 @@ export function recordMeetResult(
   if (scyEquiv <= futuresCutScy || meet.act >= 2) unlockGearItem(next, 'fastskin-suit');
   if (meet.act >= 2) unlockGearItem(next, 'dynamo-parka');
   if (meet.act >= 3) unlockGearItem(next, 'carbon-pro-suit');
-  if (meet.order === 12 && result.rank <= BALANCE.olympics.usTrialsTopN) {
-    unlockGearItem(next, 'olympic-gold-suit');
-  }
 
   let qualified = true;
   let message = `Finished ${result.rank}/${result.laneCount} at ${meet.shortName}!`;
@@ -1141,6 +1141,10 @@ export function recordMeetResult(
     message,
     prDropSec,
     newCutLabel,
+    taiwanStandardSec:
+      meet.order === 12 && next.nationalBranch === 'taiwan'
+        ? getTaiwanOlympicStandardLcm(racedEventId)
+        : null,
   };
   next.screen = 'meet-result';
 

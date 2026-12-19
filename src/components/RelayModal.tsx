@@ -174,6 +174,8 @@ export function RelayModal({ spec, theme, onComplete }: RelayModalProps) {
   const [cheers, setCheers] = useState(0);
   const [cheerFlash, setCheerFlash] = useState(false);
   const [outcome, setOutcome] = useState<RelayOutcome | null>(null);
+  const [showRevengeOverlay, setShowRevengeOverlay] = useState(false);
+  const [revengeStep, setRevengeStep] = useState(0);
 
   // Mutable refs for the RAF watch loop (never reset by React re-renders)
   const cheersRef = useRef(0);
@@ -432,6 +434,24 @@ export function RelayModal({ spec, theme, onComplete }: RelayModalProps) {
 
   const activeSpec = specRef.current;
 
+  // V9: 0.28 Revenge Moment dramatic title card when Dynamo beats SwimAtlanta! (Strictly above early return!)
+  useEffect(() => {
+    if (phase === 'done' && outcome?.won && activeSpec.id === 'dynamo-400mr') {
+      setShowRevengeOverlay(true);
+      setRevengeStep(0);
+      swimAudio.playRedemptionSting();
+      const t1 = setTimeout(() => setRevengeStep(1), 850);
+      const t2 = setTimeout(() => setRevengeStep(2), 1750);
+      const t3 = setTimeout(() => setShowRevengeOverlay(false), 3100);
+      return () => {
+        clearTimeout(t1);
+        clearTimeout(t2);
+        clearTimeout(t3);
+      };
+    }
+    setShowRevengeOverlay(false);
+  }, [phase, outcome, activeSpec.id]);
+
   if (phase === 'leadoff') {
     return (
       <div
@@ -495,6 +515,10 @@ export function RelayModal({ spec, theme, onComplete }: RelayModalProps) {
         ? `+${liveGapSec.toFixed(2)}s AHEAD`
         : `${liveGapSec.toFixed(2)}s BEHIND`;
 
+  const revengeMargin = outcome
+    ? Math.max(0.01, Math.abs(outcome.rivalTotalSec - outcome.ourTotalSec)).toFixed(2)
+    : '0.01';
+
   return (
     <div
       ref={containerRef}
@@ -507,6 +531,31 @@ export function RelayModal({ spec, theme, onComplete }: RelayModalProps) {
         background: `radial-gradient(circle at 50% 25%, ${theme.primary}, ${theme.primaryDark} 60%, ${theme.bgDark} 94%)`,
       }}
     >
+      {showRevengeOverlay && phase === 'done' && outcome && (
+        <div
+          onClick={() => setShowRevengeOverlay(false)}
+          className="fixed inset-0 z-[70] flex flex-col items-center justify-center bg-[#030A07]/95 backdrop-blur-md p-6 text-center cursor-pointer select-none"
+        >
+          <div className="space-y-4 max-w-sm">
+            <div className="text-sm sm:text-base font-black uppercase tracking-[0.26em] text-rose-400 omega-digits">
+              2026 — LOST BY 0.28
+            </div>
+            {revengeStep >= 1 && (
+              <div className="text-xl sm:text-2xl font-black uppercase tracking-[0.18em] text-emerald-300 omega-digits">
+                TODAY — WON BY {revengeMargin}
+              </div>
+            )}
+            {revengeStep >= 2 && (
+              <div className="text-4xl sm:text-5xl font-black uppercase tracking-[0.14em] text-[#FACC15] drop-shadow-[0_0_24px_rgba(250,204,21,0.75)]">
+                REDEMPTION.
+              </div>
+            )}
+            <div className="pt-4 text-[10px] font-bold uppercase tracking-[0.2em] text-white/45">
+              Tap anywhere to continue
+            </div>
+          </div>
+        </div>
+      )}
       <div
         className="w-full max-w-md rounded-3xl border-2 p-5 shadow-2xl space-y-4 my-auto"
         style={{ backgroundColor: theme.bgDark, borderColor: theme.accent }}

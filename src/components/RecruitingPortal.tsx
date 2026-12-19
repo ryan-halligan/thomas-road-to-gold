@@ -47,6 +47,19 @@ const COACH_PITCHES: Record<string, string> = {
   buffalo: 'Mom & Dad: "Horns Up! Underdog grit straight out of Buffalo!"',
 };
 
+const FAMILY_REACTIONS: Record<string, { caller: string; line: string }> = {
+  gt: { caller: 'Uncle Tim', line: 'The ’96 Olympic Pool is waiting, Thomas. Go Jackets!' },
+  auburn: { caller: 'Aunt Kathleen', line: 'War Eagle! Let’s see that first-50 sprint on The Plains!' },
+  duke: { caller: 'Aunt Amy', line: 'Blue Devil pride — world-class classroom and fast water!' },
+  vanderbilt: { caller: 'Aunt Trisha', line: 'Anchor Down! Nashville would love another Halligan!' },
+  'wake-forest': { caller: 'Aunt Moira', line: 'Go Deacs! Poise, grit, and ACC speed in Winston-Salem.' },
+  uga: { caller: 'Cousin Alex & Luke Sandberg', line: 'Right up 316 in Athens — come race with the Dawgs!' },
+  'boston-college': { caller: 'Luke Amerson', line: 'Dunwoody pipeline to Chestnut Hill! Let’s run the ACC!' },
+  buffalo: { caller: 'Mom & Dad', line: 'Horns Up! True Buffalo grit — we’ll be in the stands every meet!' },
+  'miami-ohio': { caller: 'Mom & Dad', line: 'Love & Honor! RedHawks pride runs deep in this family!' },
+  'notre-dame': { caller: 'Halligan Family', line: 'Go Irish! Touchdown Jesus and championship banners in South Bend!' },
+};
+
 const CONFETTI_COLORS = ['#FFD700', '#FFFFFF', '#38BDF8', '#4ADE80', '#FB7185', '#FACC15'];
 
 export function RecruitingPortal({
@@ -277,6 +290,14 @@ export function RecruitingPortal({
               <div className="text-xs text-amber-200 mt-1 font-semibold italic">
                 {COACH_PITCHES[selectedCollege.id] ?? selectedCollege.coachNote}
               </div>
+              {FAMILY_REACTIONS[selectedCollege.id] && (
+                <div className="mt-1.5 rounded-lg border border-amber-300/40 bg-black/35 px-2.5 py-1.5 text-[11px] text-amber-100 leading-snug">
+                  <span className="font-black uppercase tracking-wider text-amber-300 mr-1.5">
+                    📞 {FAMILY_REACTIONS[selectedCollege.id].caller}:
+                  </span>
+                  <span>&ldquo;{FAMILY_REACTIONS[selectedCollege.id].line}&rdquo;</span>
+                </div>
+              )}
             </div>
           </div>
 

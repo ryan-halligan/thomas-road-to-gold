@@ -37,11 +37,13 @@ const BGM_MELODY: number[] = [
 
 class SwimAudioEngine {
   private ctx: AudioContext | null = null;
-  private masterOut: AudioNode | null = null;
+  private masterOut: GainNode | null = null;
   private bgmGain: GainNode | null = null;
   private bgmTimer: number | null = null;
   private bgmStep: number = 0;
   private bgmMode: 'menu' | 'race' = 'menu';
+  private bgmEra: 'club' | 'ncaa' | 'olympic' = 'club';
+  private takeYourMarkSilent: boolean = false;
   private noiseBuffer: AudioBuffer | null = null;
   private roarGain: GainNode | null = null;
   private roarSrc: AudioBufferSourceNode | null = null;
@@ -85,11 +87,25 @@ class SwimAudioEngine {
   public setMuted(muted: boolean): void {
     this.muted = muted;
     if (muted) {
+      if (this.ctx && this.masterOut) {
+        const now = this.ctx.currentTime;
+        this.masterOut.gain.cancelScheduledValues(now);
+        this.masterOut.gain.setValueAtTime(Math.max(0.0001, this.masterOut.gain.value), now);
+        this.masterOut.gain.linearRampToValueAtTime(0.0001, now + 0.05);
+      }
       this.stopCrowdRoar();
       this.stopBgmLoop();
-    } else if (this.userUnlocked) {
-      this.unlock();
-      this.startBgmLoop();
+    } else {
+      if (this.ctx && this.masterOut) {
+        const now = this.ctx.currentTime;
+        this.masterOut.gain.cancelScheduledValues(now);
+        this.masterOut.gain.setValueAtTime(Math.max(0.0001, this.masterOut.gain.value), now);
+        this.masterOut.gain.linearRampToValueAtTime(1.9, now + 0.05);
+      }
+      if (this.userUnlocked) {
+        this.unlock();
+        this.startBgmLoop();
+      }
     }
     try {
       localStorage.setItem(MUTE_KEY, muted ? '1' : '0');
@@ -101,11 +117,28 @@ class SwimAudioEngine {
   /** Smoothly duck background music during live races so start horns & splashes pop cleanly */
   public setMusicMode(mode: 'menu' | 'race'): void {
     this.bgmMode = mode;
+    if (this.takeYourMarkSilent) return;
     if (this.ctx && this.bgmGain && this.ctx.state === 'running') {
       const now = this.ctx.currentTime;
       const target = mode === 'race' ? 0.14 : 0.42;
       this.bgmGain.gain.cancelScheduledValues(now);
       this.bgmGain.gain.setTargetAtTime(target, now, 0.25);
+    }
+  }
+
+  /** V9: Three-tier Championship Soundtrack (Club -> NCAA -> Olympic) */
+  public setMusicEra(era: 'club' | 'ncaa' | 'olympic'): void {
+    this.bgmEra = era;
+  }
+
+  /** V9: Dramatic stadium hush on TAKE YOUR MARK, restored cleanly on the start horn */
+  public setTakeYourMarkSilence(silent: boolean): void {
+    this.takeYourMarkSilent = silent;
+    if (this.ctx && this.bgmGain && this.ctx.state === 'running') {
+      const now = this.ctx.currentTime;
+      const target = silent ? 0.0001 : this.bgmMode === 'race' ? 0.14 : 0.42;
+      this.bgmGain.gain.cancelScheduledValues(now);
+      this.bgmGain.gain.setTargetAtTime(target, now, silent ? 0.04 : 0.16);
     }
   }
 
@@ -212,7 +245,7 @@ class SwimAudioEngine {
       const chord = BGM_CHORDS[bar];
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(920, now);
+      filter.frequency.setValueAtTime(this.bgmEra === 'olympic' ? 1280 : 920, now);
       filter.connect(this.bgmGain);
       const dur = BGM_STEP_SEC * 7.6;
       chord.forEach((freq) => {
@@ -221,7 +254,7 @@ class SwimAudioEngine {
         osc.type = 'triangle';
         osc.frequency.setValueAtTime(freq, now);
         g.gain.setValueAtTime(0.001, now);
-        g.gain.linearRampToValueAtTime(0.028, now + 0.14);
+        g.gain.linearRampToValueAtTime(this.bgmEra === 'olympic' ? 0.034 : 0.028, now + 0.14);
         g.gain.setValueAtTime(0.024, now + dur - 0.25);
         g.gain.exponentialRampToValueAtTime(0.001, now + dur);
         osc.connect(g);
@@ -248,12 +281,12 @@ class SwimAudioEngine {
       osc.stop(now + BGM_STEP_SEC);
     }
 
-    // 3. Heroic Olympic brass/marimba lead melody
+    // 3. Heroic Olympic brass/marimba lead melody (+ brass harmony in Olympic era)
     const leadFreq = BGM_MELODY[step];
     if (leadFreq > 0) {
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(2200, now);
+      filter.frequency.setValueAtTime(this.bgmEra === 'olympic' ? 2600 : 2200, now);
       filter.frequency.exponentialRampToValueAtTime(1150, now + BGM_STEP_SEC * 1.5);
       filter.connect(this.bgmGain);
 
@@ -275,9 +308,23 @@ class SwimAudioEngine {
       osc2.start(now);
       osc1.stop(now + dur + 0.03);
       osc2.stop(now + dur + 0.03);
+
+      if (this.bgmEra === 'olympic') {
+        const harm = ctx.createOscillator();
+        const hg = ctx.createGain();
+        harm.type = 'sawtooth';
+        harm.frequency.setValueAtTime(leadFreq * 0.75, now);
+        hg.gain.setValueAtTime(0.001, now);
+        hg.gain.linearRampToValueAtTime(0.022, now + 0.02);
+        hg.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        harm.connect(hg);
+        hg.connect(filter);
+        harm.start(now);
+        harm.stop(now + dur + 0.03);
+      }
     }
 
-    // 4. Light stadium percussion pulse (soft kick on 1 & 3, crisp off-beat shaker)
+    // 4. Stadium percussion pulse (kick on 1 & 3, NCAA/Olympic driving snare on 2 & 4, off-beat shaker)
     if (beatInBar === 0 || beatInBar === 4) {
       const kick = ctx.createOscillator();
       const kg = ctx.createGain();
@@ -290,6 +337,33 @@ class SwimAudioEngine {
       kg.connect(this.bgmGain);
       kick.start(now);
       kick.stop(now + 0.11);
+    } else if ((this.bgmEra === 'ncaa' || this.bgmEra === 'olympic') && (beatInBar === 2 || beatInBar === 6)) {
+      const tom = ctx.createOscillator();
+      const tg = ctx.createGain();
+      tom.type = 'triangle';
+      tom.frequency.setValueAtTime(195, now);
+      tom.frequency.exponentialRampToValueAtTime(92, now + 0.08);
+      tg.gain.setValueAtTime(0.042, now);
+      tg.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      tom.connect(tg);
+      tg.connect(this.bgmGain);
+      tom.start(now);
+      tom.stop(now + 0.1);
+      if (this.noiseBuffer) {
+        const sn = ctx.createBufferSource();
+        sn.buffer = this.noiseBuffer;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(1850, now);
+        const sg = ctx.createGain();
+        sg.gain.setValueAtTime(0.022, now);
+        sg.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+        sn.connect(bp);
+        bp.connect(sg);
+        sg.connect(this.bgmGain);
+        sn.start(now);
+        sn.stop(now + 0.08);
+      }
     } else if (beatInBar % 2 === 1 && this.noiseBuffer) {
       const hat = ctx.createBufferSource();
       hat.buffer = this.noiseBuffer;
@@ -602,6 +676,22 @@ class SwimAudioEngine {
     }
   }
 
+  /** V9: Swell crowd roar on the final 25 during the Halligan Kick */
+  public boostCrowdRoar(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    if (!this.roarSrc) this.startCrowdRoar();
+    if (!this.roarGain) return;
+    try {
+      const now = ctx.currentTime;
+      this.roarGain.gain.cancelScheduledValues(now);
+      this.roarGain.gain.setValueAtTime(Math.max(0.01, this.roarGain.gain.value), now);
+      this.roarGain.gain.linearRampToValueAtTime(0.125, now + 0.55);
+    } catch {
+      // Ignore
+    }
+  }
+
   public stopCrowdRoar(): void {
     if (!this.roarSrc || !this.ctx || !this.roarGain) return;
     try {
@@ -615,6 +705,78 @@ class SwimAudioEngine {
     }
     this.roarSrc = null;
     this.roarGain = null;
+  }
+
+  /** V9: Crisp descending bubble sweep + bright breakout chime after a Gold-turn 15m underwater */
+  public playPerfectBreakout(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const sweep = ctx.createOscillator();
+    const sg = ctx.createGain();
+    sweep.type = 'sine';
+    sweep.frequency.setValueAtTime(960, now);
+    sweep.frequency.exponentialRampToValueAtTime(340, now + 0.16);
+    sg.gain.setValueAtTime(0.001, now);
+    sg.gain.linearRampToValueAtTime(0.09, now + 0.018);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    sweep.connect(sg);
+    sg.connect(this.out);
+    sweep.start(now);
+    sweep.stop(now + 0.2);
+
+    [1046.5, 1318.5].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      const t = now + 0.05 + idx * 0.045;
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.085, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+      osc.connect(g);
+      g.connect(this.out);
+      osc.start(t);
+      osc.stop(t + 0.26);
+    });
+  }
+
+  /** V9: Dramatic brass redemption sting for the 0.28s Dynamo Relay revenge moment */
+  public playRedemptionSting(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(980, now);
+    lp.connect(this.out);
+    [130.81, 196.0].forEach((freq) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, now);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.06, now + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+      osc.connect(g);
+      g.connect(lp);
+      osc.start(now);
+      osc.stop(now + 0.95);
+    });
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      const t = now + 0.22 + i * 0.11;
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.11, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.65);
+      osc.connect(g);
+      g.connect(this.out);
+      osc.start(t);
+      osc.stop(t + 0.7);
+    });
   }
 
   /** Crisp camera flash / shutter tick for Photo-Finish */
@@ -632,7 +794,7 @@ class SwimAudioEngine {
       gain.gain.setValueAtTime(0.09, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.out);
       osc.start(t);
       osc.stop(t + 0.1);
     });
@@ -651,7 +813,7 @@ class SwimAudioEngine {
     gain.gain.setValueAtTime(0.065, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.out);
     osc.start(now);
     osc.stop(now + 0.12);
   }
