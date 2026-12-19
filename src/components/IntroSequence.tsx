@@ -111,12 +111,16 @@ export function IntroSequence({ onComplete }: IntroSequenceProps) {
           className="w-full rounded-3xl bg-white/95 p-2.5 sm:p-3 shadow-[0_24px_60px_rgba(0,0,0,0.65)] transition-transform duration-500"
           style={{ transform: idx % 2 === 0 ? 'rotate(-1deg)' : 'rotate(1deg)' }}
         >
-          <div className="relative w-full aspect-[4/3] rounded-2xl overflow-hidden bg-slate-900">
+          <div className="relative w-full aspect-[4/3] rounded-2xl overflow-hidden bg-slate-950">
             <img
               key={slide.photo}
               src={slide.photo}
               alt={slide.title}
-              className="w-full h-full object-cover object-center animate-ken-burns"
+              className={
+                idx === 0
+                  ? 'w-full h-full object-contain bg-slate-950'
+                  : 'w-full h-full object-cover object-[50%_25%] animate-ken-burns'
+              }
             />
             <div className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-black/70 border border-white/25 text-[10px] font-black uppercase tracking-wider text-white">
               {slide.badge}

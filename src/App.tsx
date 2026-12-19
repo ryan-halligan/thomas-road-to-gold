@@ -369,7 +369,7 @@ export function App() {
       type="button"
       onClick={handleToggleMute}
       aria-label={muted ? 'Unmute Sound' : 'Mute Sound'}
-      className="touch-btn w-8 h-8 rounded-lg bg-black/40 border border-white/20 flex items-center justify-center text-sm cursor-pointer shrink-0"
+      className="touch-btn min-h-[40px] min-w-[40px] rounded-lg bg-black/40 border border-white/20 flex items-center justify-center text-sm cursor-pointer shrink-0"
       title={muted ? 'Sound Off' : 'Sound On'}
     >
       {muted ? '🔇' : '🔊'}
@@ -440,8 +440,8 @@ export function App() {
                 ROAD TO GOLD
               </span>
             </h1>
-            <p className="text-xs sm:text-sm text-emerald-100/80 mt-2 max-w-xs mx-auto">
-              3D broadcast-angle <em>Sprinter</em> swimming, 40 personalized story events, Top 25 NCAA recruiting, and the Halligan Family Dynasty.
+            <p className="text-xs sm:text-sm font-semibold text-emerald-100/95 mt-2 max-w-xs mx-auto leading-snug">
+              Thomas, you&apos;re 2.02 seconds from AAAA. Can you beat Parker and make it to Brisbane 2032?
             </p>
           </div>
 
@@ -640,38 +640,37 @@ export function App() {
           borderColor: theme.border,
         }}
       >
-        <div className="max-w-4xl mx-auto flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            {/* PRIORITY 1: Always-visible unmistakable AGE badge top-left! */}
+        <div className="max-w-4xl mx-auto flex items-center justify-between gap-1.5">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            {/* Always-visible unmistakable AGE badge top-left! */}
             <div className="relative shrink-0">
               <PortraitAvatar
                 portraitKey={theme.portraitKey}
                 alt={`Thomas Halligan - ${theme.name}`}
                 borderColor={theme.accent}
-                className="w-9 h-9 sm:w-10 sm:h-10"
+                className="w-10 h-10"
               />
               <span
-                className="omega-digits absolute -top-1 -left-1 px-1.5 py-0.5 rounded-full text-[8px] sm:text-[9px] font-black uppercase leading-none shadow-md border border-black/50"
+                className="omega-digits absolute -top-1 -left-1 px-1.5 py-0.5 rounded-full text-[8px] font-black uppercase leading-none shadow-md border border-black/60 whitespace-nowrap"
                 style={{ backgroundColor: theme.accent, color: theme.accentText }}
               >
                 AGE {career.age}
               </span>
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <h1 className="text-xs sm:text-sm font-black text-white truncate">
-                  {theme.name}
-                </h1>
-                <span
-                  className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded shrink-0"
-                  style={{ backgroundColor: theme.accent, color: theme.accentText }}
-                >
-                  Act {career.act}
-                </span>
-              </div>
-              <div className="text-[10px] font-bold uppercase tracking-wider text-white/80 truncate omega-digits">
-                AGE {career.age} • {powerPts}p • GPA {career.gpa.toFixed(2)}
-              </div>
+            <div className="min-w-0 flex-1">
+              <h1 className="text-xs sm:text-sm font-black text-white truncate leading-tight">
+                {theme.name
+                  .replace(' Swim Club', '')
+                  .replace(' High School', '')
+                  .replace(' Wildcats', '')
+                  .replace('University of ', '')}
+              </h1>
+              <span
+                className="inline-block text-[9px] font-black uppercase px-1.5 py-0.2 rounded mt-0.5"
+                style={{ backgroundColor: `${theme.accent}28`, color: theme.accent }}
+              >
+                Act {career.act}
+              </span>
             </div>
           </div>
 
@@ -683,10 +682,11 @@ export function App() {
                 swimAudio.playClick();
                 setShowGearModal(true);
               }}
-              className="touch-btn px-2 py-1.5 rounded-lg bg-black/40 border border-white/20 text-[10px] font-black uppercase tracking-wide text-white cursor-pointer"
+              className="touch-btn min-h-[40px] min-w-[40px] px-2 rounded-lg bg-black/40 border border-white/20 text-[11px] font-black text-white cursor-pointer flex items-center justify-center"
               title="Gear & Tech Suit Locker"
+              aria-label="Gear Locker"
             >
-              🩳 Gear
+              🩳<span className="hidden sm:inline ml-1 text-[10px] uppercase">Gear</span>
             </button>
             <button
               type="button"
@@ -695,10 +695,11 @@ export function App() {
                 swimAudio.playClick();
                 setShowStatsModal(true);
               }}
-              className="touch-btn px-2 py-1.5 rounded-lg bg-black/40 border border-white/20 text-[10px] font-black uppercase tracking-wide text-white cursor-pointer"
+              className="touch-btn min-h-[40px] min-w-[40px] px-2 rounded-lg bg-black/40 border border-white/20 text-[11px] font-black text-white cursor-pointer flex items-center justify-center"
               title="Athlete Stats & Log"
+              aria-label="Stats"
             >
-              📊 Stats
+              📊<span className="hidden sm:inline ml-1 text-[10px] uppercase">Stats</span>
             </button>
             <button
               type="button"
@@ -707,16 +708,16 @@ export function App() {
                 swimAudio.playClick();
                 setShowFamilyModal(true);
               }}
-              className="touch-btn px-2 py-1.5 rounded-lg bg-black/40 border border-white/20 text-[10px] font-black uppercase tracking-wide text-white cursor-pointer"
+              className="touch-btn min-h-[40px] px-2 rounded-lg bg-black/40 border border-white/20 text-[10px] font-black uppercase text-white cursor-pointer flex items-center justify-center whitespace-nowrap"
               title="Halligan Family Leaderboard"
             >
-              Fam #{familyRank}
+              Fam<span className="hidden sm:inline ml-1">#{familyRank}</span>
             </button>
             {MuteButton}
             <button
               type="button"
               onClick={() => setMode('title')}
-              className="touch-btn px-2 py-1.5 rounded-lg bg-black/45 border text-[10px] font-black uppercase cursor-pointer"
+              className="touch-btn min-h-[40px] px-2 rounded-lg bg-black/45 border text-[10px] font-black uppercase cursor-pointer flex items-center justify-center"
               style={{ borderColor: theme.border, color: theme.accent }}
             >
               Menu
@@ -839,6 +840,7 @@ export function App() {
         <CareerHub
           career={career}
           theme={theme}
+          trainingLocked={Boolean(career.activeEvent)}
           onTrain={handleTraining}
           onRace={handleLaunchCareerMeet}
           onSwitchEvent={handleSwitchEvent}

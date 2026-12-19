@@ -44,6 +44,8 @@ interface HudSnapshot {
   stumbling: boolean;
   tapRate: number;
   turnWindowOpen: boolean;
+  turnInGoldWindow: boolean;
+  isFinalLength: boolean;
   reactionTimeSec: number | null;
   underwater: boolean;
   rivalGap: { name: string; gapSec: number } | null;
@@ -84,6 +86,8 @@ function buildHudSnapshot(s: RaceState): HudSnapshot {
     stumbling: s.stumbleTimer > 0,
     tapRate: s.currentTapRate,
     turnWindowOpen: s.turnWindowOpen,
+    turnInGoldWindow: s.turnInGoldWindow,
+    isFinalLength: player.lengthIndex >= s.config.visualLengths - 1,
     reactionTimeSec: player.reactionTimeSec,
     underwater: player.underwater,
     rivalGap: getGapToMainRival(s),
@@ -620,9 +624,9 @@ export function PoolCanvas({
         ctx.fillRect(0, 0, W, H * 0.75);
       }
 
-      // ===== 2. IN-ARENA DIGITAL SCOREBOARD BANNER =====
-      const boardW = Math.min(W * 0.76, 460);
-      const boardH = Math.max(26, H * 0.11);
+      // ===== 2. IN-ARENA DIGITAL SCOREBOARD BANNER (Zero clock collision!) =====
+      const boardW = Math.min(W * 0.88, 480);
+      const boardH = Math.max(28, H * 0.11);
       const boardX = (W - boardW) / 2;
       const boardY = H * 0.03;
       ctx.fillStyle = 'rgba(4, 10, 18, 0.9)';
@@ -633,23 +637,28 @@ export function PoolCanvas({
       ctx.fill();
       ctx.stroke();
 
-      ctx.font = `900 ${Math.max(8.5, Math.min(11, boardH * 0.34))}px system-ui, sans-serif`;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = activeTheme.accent;
-      ctx.fillText(
-        state.config.title.toUpperCase().slice(0, 28),
-        boardX + 10,
-        boardY + boardH * 0.5
-      );
-      ctx.font = `900 ${Math.max(11, Math.min(15, boardH * 0.48))}px ui-monospace, monospace`;
+      const clockFontSize = Math.max(11, Math.min(15, boardH * 0.48));
+      ctx.font = `900 ${clockFontSize}px ui-monospace, monospace`;
       ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
       ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(
-        formatSwimTime(state.officialClockSec),
-        boardX + boardW - 10,
-        boardY + boardH * 0.5
-      );
+      const clockText = formatSwimTime(state.officialClockSec);
+      ctx.fillText(clockText, boardX + boardW - 10, boardY + boardH * 0.5);
+
+      // Cap left meet title width to strictly avoid colliding with the right-aligned race clock!
+      const titleFontSize = Math.max(8.5, Math.min(11, boardH * 0.34));
+      ctx.font = `900 ${titleFontSize}px system-ui, sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = activeTheme.accent;
+      const maxTitleW = Math.max(60, boardW - 108);
+      let titleText = state.config.title.toUpperCase();
+      if (ctx.measureText(titleText).width > maxTitleW) {
+        while (titleText.length > 4 && ctx.measureText(`${titleText}…`).width > maxTitleW) {
+          titleText = titleText.slice(0, -1);
+        }
+        titleText = `${titleText.trim()}…`;
+      }
+      ctx.fillText(titleText, boardX + 10, boardY + boardH * 0.5);
 
       // ===== 3. 3D RECESSED POOL DECK APRON =====
       const flFar = project(0, 0);
@@ -937,8 +946,7 @@ export function PoolCanvas({
           player.direction === 1 ? 0.965 : 0.035,
           0.18
         );
-        const dist = Math.abs(player.lengthProgress - 0.945);
-        const inGold = dist <= 0.072;
+        const inGold = state.turnInGoldWindow;
         const outerR = Math.max(12, 48 - state.turnRingProgress * 32) * wallPt.scale;
 
         ctx.save();
@@ -1088,15 +1096,18 @@ export function PoolCanvas({
         ? 'HOLD...'
         : hud.reactionTimeSec === null
           ? 'DIVE!'
-          : hud.turnWindowOpen
-            ? 'TURN!'
-            : hud.underwater
-              ? '15m'
-              : 'TURN';
+          : hud.turnInGoldWindow
+            ? 'TURN NOW!'
+            : hud.turnWindowOpen
+              ? 'READY'
+              : hud.underwater
+                ? '15m'
+                : 'TURN';
 
   const actionHot =
     hud.phase === 'ready' ||
-    (hud.phase === 'racing' && (hud.reactionTimeSec === null || hud.turnWindowOpen));
+    (hud.phase === 'racing' && (hud.reactionTimeSec === null || hud.turnInGoldWindow));
+  const actionReady = hud.phase === 'racing' && hud.turnWindowOpen && !hud.turnInGoldWindow;
 
   const rivalDeltaText = hud.rivalGap
     ? hud.rivalGap.gapSec <= 0
@@ -1129,7 +1140,7 @@ export function PoolCanvas({
                 {hud.eventLabel}
               </span>
             </div>
-            <div className="flex items-center flex-wrap gap-1.5 mt-0.5 text-[11px] text-white/80 font-semibold">
+            <div className="flex items-center flex-nowrap overflow-hidden whitespace-nowrap gap-1.5 mt-0.5 h-[18px] text-[11px] text-white/80 font-semibold">
               <span className="omega-digits">
                 {hud.distanceDone}/{hud.totalDistance}
               </span>
@@ -1288,13 +1299,13 @@ export function PoolCanvas({
           </div>
         )}
 
-        {/* Zero-friction 1-line start hint (first 2.6 seconds of race) */}
+        {/* Zero-friction 1-line start hint (first 2.5 seconds of race) */}
         {showOpeningHint && (
           <div
-            className="absolute bottom-2 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-black/80 border text-[10px] sm:text-xs font-black tracking-wide whitespace-nowrap pointer-events-none"
+            className="absolute bottom-2 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-black/82 border text-[10px] sm:text-xs font-black tracking-wide whitespace-nowrap pointer-events-none"
             style={{ borderColor: theme.accent, color: theme.accent }}
           >
-            Alternate ← → fast! Don&apos;t tap the same side twice.
+            Alternate L/R • Cruise at 3–4 taps/s
           </div>
         )}
 
@@ -1310,8 +1321,7 @@ export function PoolCanvas({
               {hud.meetTitle}
             </div>
             <div className="text-xs text-white/90 mt-1.5 max-w-sm">
-              <span className="font-black" style={{ color: theme.accent }}>Pacing Tip:</span>{' '}
-              Cruise at 3–4 taps/s early, then UNLEASH 5+ taps/s on the final lap to finish at 0% stamina!
+              Cruise at <span className="font-black" style={{ color: theme.accent }}>3–4 taps/s</span> early, follow the white target line, then unleash <span className="font-black" style={{ color: theme.accent }}>5+ taps/s</span> on the final lap!
             </div>
             <button
               type="button"
@@ -1349,37 +1359,45 @@ export function PoolCanvas({
         </span>
 
         <span
-          className={
+          className={`whitespace-nowrap truncate px-1 ${
             hud.stumbling
               ? 'text-red-300 animate-pulse'
-              : hud.turnWindowOpen
+              : hud.turnInGoldWindow
                 ? 'text-amber-300 animate-pulse'
-                : hud.stamina < 20
-                  ? 'text-rose-300 animate-pulse'
-                  : hud.underwater
-                    ? 'text-sky-300'
-                    : hud.heavyLegsActive
-                      ? 'text-red-300'
-                      : hud.tapRate >= 4.6
-                        ? 'text-amber-300'
-                        : hud.tapRate >= 2.8
-                          ? 'text-emerald-300'
-                          : 'text-white/75'
-          }
+                : hud.turnWindowOpen
+                  ? 'text-sky-200'
+                  : hud.stamina < 20
+                    ? 'text-rose-300 animate-pulse'
+                    : hud.underwater
+                      ? 'text-sky-300'
+                      : hud.isFinalLength
+                        ? 'text-amber-300 animate-pulse'
+                        : hud.heavyLegsActive
+                          ? 'text-red-300'
+                          : hud.tapRate >= 4.6
+                            ? 'text-amber-300'
+                            : hud.tapRate >= 2.8
+                              ? 'text-emerald-300'
+                              : 'text-white/75'
+          }`}
         >
           {hud.stumbling
             ? 'STUMBLE! ALTERNATE!'
-            : hud.turnWindowOpen
-              ? 'PRESS SPACE / TURN!'
-              : hud.stamina < 20
-                ? '🔴 LACTIC (<20% STM)'
-                : hud.underwater
-                  ? '15m UNDERWATER SURGE'
-                  : hud.tapRate >= 4.6
-                    ? `🔥 KICK! ${hud.tapRate.toFixed(1)}/s`
-                    : hud.tapRate >= 2.8
-                      ? `🟢 CRUISE ${hud.tapRate.toFixed(1)}/s`
-                      : `${hud.tapRate.toFixed(1)} TAPS/S`}
+            : hud.turnInGoldWindow
+              ? 'TURN NOW!'
+              : hud.turnWindowOpen
+                ? 'GET READY TO TURN...'
+                : hud.stamina < 20
+                  ? '🔴 EASE OFF! RECOVER STAMINA'
+                  : hud.underwater
+                    ? '15m UNDERWATER SURGE'
+                    : hud.isFinalLength
+                      ? '🔥 SPRINT NOW! 5+ taps/s'
+                      : hud.tapRate >= 4.6
+                        ? `🔥 KICK ${hud.tapRate.toFixed(1)}/s • White line = target`
+                        : hud.tapRate >= 2.8
+                          ? `🟢 CRUISE ${hud.tapRate.toFixed(1)}/s • White line = target`
+                          : 'White line = stamina target'}
         </span>
 
         <span
@@ -1450,7 +1468,13 @@ export function PoolCanvas({
                   borderColor: '#FFFFFF',
                   boxShadow: `0 0 24px ${theme.accent}88`,
                 }
-              : hud.phase === 'set'
+              : actionReady
+                ? {
+                    backgroundColor: theme.surface,
+                    color: '#BAE6FD',
+                    borderColor: '#38BDF8',
+                  }
+                : hud.phase === 'set'
                 ? {
                     backgroundColor: '#F59E0B',
                     color: '#0F172A',

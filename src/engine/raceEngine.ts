@@ -290,6 +290,8 @@ export interface RaceState {
   timeSinceLastStroke: number;
   /** Wall flip-turn state */
   turnWindowOpen: boolean;
+  /** True on the EXACT frame interval scored as a Gold Turn */
+  turnInGoldWindow: boolean;
   turnRingProgress: number;
   turnTriggeredThisLength: boolean;
   queuedTurnGrade: TurnGrade | null;
@@ -583,6 +585,7 @@ export function createRaceState(config: RaceConfig): RaceState {
     stumbleTimer: 0,
     timeSinceLastStroke: 99,
     turnWindowOpen: false,
+    turnInGoldWindow: false,
     turnRingProgress: 0,
     turnTriggeredThisLength: false,
     queuedTurnGrade: null,
@@ -690,6 +693,16 @@ function spawnSplashBurst(
   }
 }
 
+/** Single source of truth for the exact Gold Flip-Turn window */
+export function isTurnInGoldWindow(state: RaceState): boolean {
+  if (!state.turnWindowOpen || state.turnTriggeredThisLength) return false;
+  const player = state.swimmers[state.playerLaneIndex];
+  if (!player) return false;
+  const distToWall = Math.abs(player.lengthProgress - 0.945);
+  const composureWindow = (state.config.stats.composure / 100) * 0.024;
+  return distToWall <= 0.05 + composureWindow;
+}
+
 export function triggerActionButton(state: RaceState): void {
   const player = getPlayer(state);
 
@@ -723,12 +736,14 @@ export function triggerActionButton(state: RaceState): void {
   }
 
   if (state.turnWindowOpen && !state.turnTriggeredThisLength) {
+    const inGold = isTurnInGoldWindow(state);
     state.turnTriggeredThisLength = true;
+    state.turnInGoldWindow = false;
     const distToWall = Math.abs(player.lengthProgress - 0.945);
     const composureWindow = (state.config.stats.composure / 100) * 0.024;
     let grade: TurnGrade = 'miss';
 
-    if (distToWall <= 0.05 + composureWindow) {
+    if (inGold) {
       grade = 'gold';
     } else if (distToWall <= 0.115 + composureWindow) {
       grade = 'good';
@@ -878,6 +893,7 @@ function executeTurn(state: RaceState, player: SwimmerState, grade: TurnGrade): 
 
   state.expectedSide = null;
   state.turnWindowOpen = false;
+  state.turnInGoldWindow = false;
   state.turnTriggeredThisLength = false;
   state.queuedTurnGrade = null;
   state.turnRingProgress = 0;
@@ -1295,8 +1311,10 @@ export function stepRace(state: RaceState, dt: number): void {
     if (!isLastLength && player.lengthProgress >= TURN_ZONE_START && !state.turnTriggeredThisLength) {
       state.turnWindowOpen = true;
       state.turnRingProgress = (player.lengthProgress - TURN_ZONE_START) / (1 - TURN_ZONE_START);
+      state.turnInGoldWindow = isTurnInGoldWindow(state);
     } else if (isLastLength || state.turnTriggeredThisLength) {
       state.turnWindowOpen = false;
+      state.turnInGoldWindow = false;
       state.turnRingProgress = 0;
     }
 

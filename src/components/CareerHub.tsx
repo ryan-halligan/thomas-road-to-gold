@@ -21,6 +21,7 @@ import { PortraitAvatar } from './PortraitAvatar';
 interface CareerHubProps {
   career: CareerState;
   theme: StageTheme;
+  trainingLocked?: boolean;
   onTrain: (focus: TrainingFocusId) => void;
   onRace: () => void;
   onSwitchEvent: (eventId: PlayableEventId) => void;
@@ -148,6 +149,7 @@ function pickSmartThree(career: CareerState): {
 export function CareerHub({
   career,
   theme,
+  trainingLocked = false,
   onTrain,
   onRace,
   onSwitchEvent,
@@ -155,6 +157,9 @@ export function CareerHub({
   const [showAllOptions, setShowAllOptions] = useState(false);
   const [showEventSheet, setShowEventSheet] = useState(false);
   const [popBanner, setPopBanner] = useState<{ id: number; text: string } | null>(null);
+  const [localLock, setLocalLock] = useState(false);
+
+  const isLocked = trainingLocked || localLock;
 
   const currentMeet = getCurrentMeet(career);
   const currentEvent = PLAYABLE_EVENTS[career.primaryEvent];
@@ -181,9 +186,12 @@ export function CareerHub({
     : smartCards;
 
   const handleTrainTap = (id: TrainingFocusId) => {
+    if (isLocked) return;
+    setLocalLock(true);
     const visual = TRAINING_CARD_VISUALS[id];
     setPopBanner({ id: Date.now(), text: visual.popText });
     onTrain(id);
+    setTimeout(() => setLocalLock(false), 450);
   };
 
   return (
@@ -367,10 +375,13 @@ export function CareerHub({
                   <button
                     key={id}
                     type="button"
+                    disabled={isLocked}
                     onClick={() => handleTrainTap(id)}
-                    className={`touch-btn relative w-full rounded-2xl border-2 p-3.5 flex items-center gap-3.5 text-left transition-all active:scale-[0.97] cursor-pointer shadow-lg hover:brightness-110 ${
-                      isSmart ? 'ring-2 ring-amber-300/80' : ''
-                    }`}
+                    className={`touch-btn relative w-full rounded-2xl border-2 p-3.5 flex items-center gap-3.5 text-left transition-all shadow-lg ${
+                      isLocked
+                        ? 'opacity-70 cursor-wait pointer-events-none'
+                        : 'active:scale-[0.97] cursor-pointer hover:brightness-110'
+                    } ${isSmart ? 'ring-2 ring-amber-300/80' : ''}`}
                     style={{
                       background: card.accentBg,
                       borderColor: isSmart ? '#FDE047' : card.borderTint,
@@ -425,8 +436,11 @@ export function CareerHub({
               </button>
               <button
                 type="button"
+                disabled={isLocked}
                 onClick={onRace}
-                className="touch-btn text-[11px] font-black uppercase tracking-wider cursor-pointer"
+                className={`touch-btn text-[11px] font-black uppercase tracking-wider ${
+                  isLocked ? 'opacity-40 pointer-events-none' : 'cursor-pointer'
+                }`}
                 style={{ color: theme.accent }}
               >
                 Skip to Meet →
