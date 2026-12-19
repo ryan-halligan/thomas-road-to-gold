@@ -157,7 +157,7 @@ export const MILESTONE_MEETS: MeetDefinition[] = [
     playerLaneNumber: 4,
     difficultyFactor: 0.3,
     targetLabel200Bk: 'DeKalb Rivalry Opener',
-    blurb: 'Your first varsity meet wearing Dunwoody Wildcats Navy & Crimson!',
+    blurb: 'Your first varsity meet in Dunwoody Navy & Crimson—with Dad (Coach Michael Halligan) on deck!',
     advanceRequirement: 'finish',
     trainingTurnsBefore: 2,
     rivals: [
@@ -205,7 +205,7 @@ export const MILESTONE_MEETS: MeetDefinition[] = [
     playerLaneNumber: 4,
     difficultyFactor: 0.48,
     targetLabel200Bk: 'Chase Luke Amerson Record',
-    blurb: 'State finals under the 1996 Olympic rings! Tough field—bring peak legs.',
+    blurb: 'State finals under the 1996 Olympic rings with Coach Michael Halligan calling splits from deck!',
     advanceRequirement: 'finish',
     trainingTurnsBefore: 2,
     rivals: [

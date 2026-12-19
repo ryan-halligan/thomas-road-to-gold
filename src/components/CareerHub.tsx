@@ -259,7 +259,7 @@ export function CareerHub({
                   color: theme.accentText,
                 }}
               >
-                Age {career.age}
+                Lane {currentMeet.playerLaneNumber}
               </span>
             </div>
 

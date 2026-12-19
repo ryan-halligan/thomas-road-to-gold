@@ -256,34 +256,28 @@ export function RaceResultsModal({
             </div>
           )}
 
-          {/* V7: Compact Omega Lap-Split Breakdown Strip (front-half vs. back-half delta) */}
+          {/* Read the race at a glance, without repeating the touchpad times. */}
           {result.splits.length >= 2 && (() => {
-            const mid = Math.floor(result.splits.length / 2);
-            const frontH = Math.round(
-              result.splits.slice(0, mid).reduce((a, s) => a + s.splitSec, 0) * 100
-            );
-            const backH = Math.round(
-              result.splits.slice(mid).reduce((a, s) => a + s.splitSec, 0) * 100
-            );
-            const halfDiffSec = (backH - frontH) / 100;
+            const laps = result.splits;
+            const mid = Math.floor(laps.length / 2);
+            const first = Math.round(laps[mid - 1].officialTimeSec * 100);
+            const second = Math.round(result.officialTimeSec * 100) - first;
+            const delta = second - first;
             return (
-              <div className="rounded-xl border border-amber-400/30 bg-[#0A0F18] px-2.5 py-2 space-y-1">
-                <div className="flex items-center justify-between gap-2 text-[9px] font-black uppercase tracking-wider">
-                  <span className="text-amber-300/85">
-                    Lap Splits ({result.splits.length === 2 ? '2 × 50' : '4 × 50'})
-                  </span>
-                  <span
-                    className={`omega-digits ${
-                      halfDiffSec < 0 ? 'text-emerald-300' : 'text-white/65'
-                    }`}
-                  >
-                    1st {formatSwimTime(frontH / 100)} • 2nd {formatSwimTime(backH / 100)} (
-                    {halfDiffSec > 0 ? '+' : ''}
-                    {halfDiffSec.toFixed(2)}s)
+              <div className="rounded-xl bg-[#0A0F18] px-3 py-2 border border-white/15">
+                <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-wider">
+                  <span className="text-white/70">Back half</span>
+                  <span className={delta < 0 ? 'text-emerald-300' : 'text-amber-200'}>
+                    {delta === 0 ? 'Even split' : (Math.abs(delta) / 100).toFixed(2) + 's ' + (delta < 0 ? 'faster' : 'slower')}
                   </span>
                 </div>
-                <div className="text-[10px] sm:text-[11px] omega-digits font-black text-white text-center truncate">
-                  {result.splits.map((sp) => `${sp.distanceLabel}: ${sp.splitSec.toFixed(2)}`).join('  |  ')}
+                <div className="flex gap-1 mt-1.5 omega-digits text-xs text-center font-black">
+                  {[first, second].map((time, i) => (
+                    <div key={i} style={{ flex: time }}
+                      className="rounded bg-sky-400/15 py-1.5 border-t-2 border-sky-300 last:border-amber-300 last:bg-amber-300/10">
+                      {i === 0 ? '1st' : '2nd'} {formatSwimTime(time / 100)}
+                    </div>
+                  ))}
                 </div>
               </div>
             );
@@ -307,7 +301,7 @@ export function RaceResultsModal({
                     <div className="omega-digits text-xs font-black text-amber-300 mt-0.5">
                       {formatSwimTime(sp.officialTimeSec)}
                     </div>
-                    <div className="omega-digits text-[9px] font-bold text-white/75">
+                    <div className="omega-digits text-[11px] font-bold text-white/80">
                       ({sp.splitSec.toFixed(2)})
                     </div>
                   </div>

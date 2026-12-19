@@ -1,6 +1,5 @@
-import { PLAYABLE_EVENTS, type PlayableEventId } from '../engine/balance';
 import { formatSwimTime } from '../engine/raceEngine';
-import type { OlympicMedalEntry } from '../engine/sim';
+import type { MeetHistoryEntry, OlympicMedalEntry } from '../engine/sim';
 import type { StageTheme } from '../theme/stageTheme';
 
 export interface TrophyCardData {
@@ -13,8 +12,8 @@ export interface TrophyCardData {
   portraitKey: string;
   theme: StageTheme;
   medals: OlympicMedalEntry[];
-  bestTimesScy: Partial<Record<PlayableEventId, number>>;
-  bestTimesLcm?: Partial<Record<PlayableEventId, number>>;
+  meetHistory: MeetHistoryEntry[];
+  distinction: string;
 }
 
 function loadImage(src: string): Promise<HTMLImageElement | null> {
@@ -103,7 +102,7 @@ export async function renderTrophyCardBlob(data: TrophyCardData): Promise<Blob |
   ctx.fillStyle = '#FDE047';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(data.branchLabel.toUpperCase(), W / 2, 104);
+  ctx.fillText(data.branchLabel.toUpperCase(), W / 2, 104, 520);
 
   // 3. Thomas Portrait Circle (graceful fallback to dynamo or gold crest)
   const img =
@@ -130,7 +129,7 @@ export async function renderTrophyCardBlob(data: TrophyCardData): Promise<Blob |
     const scale = Math.max((radius * 2) / img.width, (radius * 2) / img.height);
     const dw = img.width * scale;
     const dh = img.height * scale;
-    ctx.drawImage(img, cx - dw / 2, cy - dh * 0.42, dw, dh);
+    ctx.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
     ctx.restore();
   } else {
     ctx.fillStyle = data.theme.primary;
@@ -157,7 +156,7 @@ export async function renderTrophyCardBlob(data: TrophyCardData): Promise<Blob |
   ctx.fillStyle = '#FDE047';
   ctx.fillText(data.outcomeHeadline.toUpperCase(), W / 2, 585, W - 140);
 
-  let nextY = 640;
+  let nextY = 650;
 
   if (data.isTaiwanGold) {
     ctx.fillStyle = '#003594';
@@ -175,37 +174,33 @@ export async function renderTrophyCardBlob(data: TrophyCardData): Promise<Blob |
   // 5. Olympic Medal Pills Row
   if (data.medals.length > 0) {
     const shown = data.medals.slice(0, 4);
-    const pillW = shown.length === 1 ? 360 : shown.length === 2 ? 320 : 225;
+    const pillW = Math.min(320, (W - 168 - (shown.length - 1) * 16) / shown.length);
     const gap = 16;
     const totalW = shown.length * pillW + (shown.length - 1) * gap;
     let px = (W - totalW) / 2;
 
     shown.forEach((m) => {
-      const icon =
-        m.medal === 'gold'
-          ? '🥇'
-          : m.medal === 'silver'
-            ? '🥈'
-            : m.medal === 'bronze'
-              ? '🥉'
-              : `#${m.rank}`;
+      const placing = m.medal?.toUpperCase() ?? `#${m.rank}`;
       ctx.fillStyle =
         m.medal === 'gold'
           ? 'rgba(250, 204, 21, 0.22)'
           : 'rgba(0, 0, 0, 0.5)';
-      drawRoundedRect(ctx, px, nextY, pillW, 56, 18);
+      drawRoundedRect(ctx, px, nextY, pillW, 78, 15);
       ctx.fill();
       ctx.strokeStyle = m.medal === 'gold' ? '#FACC15' : 'rgba(255,255,255,0.28)';
       ctx.lineWidth = 2;
       ctx.stroke();
-      ctx.font = '900 21px ui-monospace, Menlo, monospace';
+      ctx.font = '850 17px system-ui, sans-serif';
+      ctx.fillStyle = m.medal === 'gold' ? '#FFF193' : '#C7DDEB';
+      ctx.fillText(`${placing} · ${m.eventLabel}`, px + pillW / 2, nextY + 22, pillW - 20);
+      ctx.font = '900 27px ui-monospace, Menlo, monospace';
       ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(`${icon} ${m.eventLabel} ${formatSwimTime(m.officialTimeSec)}`, px + pillW / 2, nextY + 28);
+      ctx.fillText(formatSwimTime(m.officialTimeSec), px + pillW / 2, nextY + 52, pillW - 20);
       px += pillW + gap;
     });
-    nextY += 86;
+    nextY += 98;
   } else {
-    nextY += 16;
+    nextY += 60;
   }
 
   // 6. NCAA + Power Points + Family Rank Summary Box
@@ -219,7 +214,7 @@ export async function renderTrophyCardBlob(data: TrophyCardData): Promise<Blob |
   if (data.collegeLine) {
     ctx.font = '900 26px system-ui, sans-serif';
     ctx.fillStyle = '#FFFFFF';
-    ctx.fillText(data.collegeLine, W / 2, nextY + 46);
+    ctx.fillText(data.collegeLine, W / 2, nextY + 46, W - 218);
   }
 
   const statY = data.collegeLine ? nextY + 114 : nextY + 86;
@@ -239,32 +234,27 @@ export async function renderTrophyCardBlob(data: TrophyCardData): Promise<Blob |
 
   nextY += 206;
 
-  // 7. Top Raced Personal Bests (Omega Scoreboard Grid)
-  const prEntries: { label: string; time: string }[] = [];
-  (Object.keys(PLAYABLE_EVENTS) as PlayableEventId[]).forEach((evId) => {
-    const scy = data.bestTimesScy[evId];
-    if (scy !== undefined) {
-      prEntries.push({
-        label: `${PLAYABLE_EVENTS[evId].shortLabel} (SCY)`,
-        time: formatSwimTime(scy),
-      });
-    }
-  });
-  const topPrs = prEntries.slice(0, 4);
-
+  // Include only actual meet times, with separate records for yards and meters.
+  const bests = new Map<string, number>();
+  for (const meet of [...data.meetHistory].reverse()) {
+    const label = `${meet.eventLabel} · ${meet.course}`;
+    bests.set(label, Math.min(meet.officialTimeSec, bests.get(label) ?? Infinity));
+  }
+  const topPrs = Array.from(bests, ([label, sec]) => ({ label, time: formatSwimTime(sec) })).slice(0, 4);
+  nextY = 1008;
   if (topPrs.length > 0 && nextY < 1160) {
     ctx.font = '900 20px system-ui, sans-serif';
     ctx.fillStyle = 'rgba(253, 224, 71, 0.85)';
-    ctx.fillText('PERSONAL BESTS', W / 2, nextY + 8);
+    ctx.fillText('FASTEST SWIMS  /  THIS CAREER', W / 2, nextY + 8);
     nextY += 34;
 
     const cardW = (W - 168 - 22) / 2;
-    const cardH = 74;
+    const cardH = 64;
     topPrs.forEach((pr, idx) => {
       const col = idx % 2;
       const row = Math.floor(idx / 2);
       const x = 84 + col * (cardW + 22);
-      const y = nextY + row * (cardH + 16);
+      const y = nextY + row * (cardH + 10);
       ctx.fillStyle = 'rgba(0,0,0,0.48)';
       drawRoundedRect(ctx, x, y, cardW, cardH, 16);
       ctx.fill();
@@ -285,14 +275,18 @@ export async function renderTrophyCardBlob(data: TrophyCardData): Promise<Blob |
     ctx.textAlign = 'center';
   }
 
+  ctx.fillStyle = '#FDE047';
+  ctx.font = '900 22px system-ui, sans-serif';
+  ctx.fillText(`★  ${data.distinction.toUpperCase()}  ★`, W / 2, 1210, W - 168);
+
   // 8. Christmas Keepsake Footer
   ctx.font = '900 24px system-ui, -apple-system, sans-serif';
   ctx.fillStyle = 'rgba(255,255,255,0.9)';
-  ctx.fillText('THOMAS: ROAD TO GOLD • Merry Christmas 2026', W / 2, H - 92);
+  ctx.fillText('THOMAS  /  ROAD TO GOLD     •     CHRISTMAS 2026', W / 2, H - 92);
 
   ctx.font = '700 17px system-ui, sans-serif';
   ctx.fillStyle = 'rgba(253, 224, 71, 0.72)';
-  ctx.fillText('Dynamo Swim Club  •  Dunwoody  •  NCAA  •  Brisbane 2032', W / 2, H - 62);
+  ctx.fillText('From The Branches to lane four   •   Love, Ryan', W / 2, H - 62);
 
   return new Promise((resolve) => {
     canvas.toBlob((blob) => resolve(blob), 'image/png');

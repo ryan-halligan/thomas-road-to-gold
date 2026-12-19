@@ -775,7 +775,10 @@ export function App() {
       className="touch-btn min-h-[36px] min-w-[36px] sm:min-h-[40px] sm:min-w-[40px] rounded-lg bg-black/40 border border-white/20 flex items-center justify-center text-sm cursor-pointer shrink-0"
       title="Choose Music Track"
     >
-      🎵
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinejoin="round">
+        <path d="M9 18V5l12-2v13M9 9l12-2" />
+        <ellipse cx="6" cy="18" rx="3" ry="2.5" /><ellipse cx="18" cy="16" rx="3" ry="2.5" />
+      </svg>
     </button>
   );
 
@@ -787,7 +790,10 @@ export function App() {
       className="touch-btn min-h-[36px] min-w-[36px] sm:min-h-[40px] sm:min-w-[40px] rounded-lg bg-black/40 border border-white/20 flex items-center justify-center text-sm cursor-pointer shrink-0"
       title={muted ? 'Sound Off' : 'Sound On'}
     >
-      {muted ? '🔇' : '🔊'}
+      <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round">
+        <path d="M3 9h4l5-5v16l-5-5H3z" />
+        {muted ? <path d="M16 9l6 6m0-6l-6 6" /> : <path d="M16 8q4 4 0 8m3-11q6 7 0 14" />}
+      </svg>
     </button>
   );
 
@@ -885,7 +891,7 @@ export function App() {
     const savedMeet = career ? getCurrentMeet(career) : null;
     return (
       <div
-        className="relative overflow-hidden min-h-[100dvh] w-full flex flex-col justify-between px-4 py-5 safe-top safe-bottom"
+        className="relative overflow-hidden h-[100dvh] w-full flex flex-col justify-between px-4 py-5 safe-top safe-bottom"
         style={{
           background: `radial-gradient(circle at top, #009A4438, ${DYNAMO_THEME.bgDark} 62%)`,
         }}
@@ -914,10 +920,10 @@ export function App() {
           }}
         />
         <div
-          className="relative z-10 flex flex-col justify-between flex-1"
-          inert={showLegacyShop || showNewCareerConfirm}
+          className="relative z-10 flex min-h-0 flex-col justify-between flex-1 overflow-y-auto no-scrollbar [&>*]:shrink-0"
+          inert={showLegacyShop || showNewCareerConfirm || showMusicModal}
         >
-        <div className="max-w-md mx-auto w-full flex items-center justify-between">
+        <div className="max-w-md mx-auto w-full flex flex-wrap items-center justify-between gap-y-1">
           <button
             type="button"
             onClick={() => {
@@ -953,8 +959,11 @@ export function App() {
               portraitKey="dynamo"
               alt="Thomas Halligan - Road to Gold"
               borderColor="#D6E800"
-              className="relative w-28 h-28 sm:w-32 sm:h-32 shadow-2xl"
+              className="relative w-32 h-32 sm:w-36 sm:h-36 shadow-2xl"
             />
+            <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#D6E800] text-[#062C1B] border-2 border-[#063621] py-0.5 px-3 text-[10px] tracking-widest font-black">
+              LANE 04
+            </span>
           </div>
 
           <div>
@@ -974,7 +983,7 @@ export function App() {
                   ? meta.goldWins > 0
                     ? `Best Finish: Olympic Gold Champion (${meta.goldWins} Gold${meta.goldWins === 1 ? '' : 's'}). Ready for another dynasty run?`
                     : `Best Family Rank: #${meta.highestFamilyRank} • ${meta.totalRuns} run${meta.totalRuns === 1 ? '' : 's'} logged. Can you capture Brisbane 2032 Gold?`
-                  : "Thomas, you're 2.02 seconds from AAAA. Can you beat Parker and make it to Brisbane 2032?"}
+                  : "Thomas, your 200 Back is 1:58.01. Drop 2.02 seconds for AAAA. Brisbane awaits."}
             </p>
             {(!career || career.screen === 'career-complete') && meta.lastUnfinishedGoal && (
               <div className="inline-block mt-2.5 px-3 py-1 rounded-full bg-amber-400/15 border border-amber-300/50 text-[10px] font-black uppercase tracking-wider text-amber-200">
@@ -1031,7 +1040,7 @@ export function App() {
               onClick={() => startPracticeRace('backstroke')}
               className="touch-btn w-full py-3 px-4 rounded-2xl bg-[#082017] hover:bg-[#0d3023] border border-[#D6E800]/35 text-[#D6E800] font-black text-sm uppercase tracking-wider active:scale-[0.98] cursor-pointer transition-transform"
             >
-              Practice Pool (3D Quick Race)
+              Practice Pool · Quick Race
             </button>
           </div>
 
@@ -1044,14 +1053,14 @@ export function App() {
           </div>
         </div>
 
-        <footer className="text-center text-[10px] font-semibold text-emerald-200/45">
-          Coded For Excellence • Merry Christmas 2026, Thomas
+        <footer className="text-center text-[10px] font-semibold text-emerald-100/75">
+          Merry Christmas, Thomas • From Ryan, 2026
         </footer>
         </div>
 
         {/* Confirm overwriting unfinished saved career (B07) */}
         {showNewCareerConfirm && career && savedMeet && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 backdrop-blur-sm p-4">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 backdrop-blur-sm px-4 safe-top safe-bottom [&>div]:max-h-full [&>div]:overflow-y-auto">
             <div
               role="dialog"
               aria-modal="true"
@@ -1482,7 +1491,7 @@ export function App() {
 
       {/* TAIWAN CITIZENSHIP VS TEAM USA CHOICE */}
       {career.screen === 'taiwan-choice' && (
-        <main className="flex-1 min-h-0 overflow-y-auto px-4 py-6 max-w-2xl mx-auto w-full flex flex-col justify-center gap-4">
+        <main className="flex-1 min-h-0 overflow-y-auto px-4 py-6 max-w-2xl mx-auto w-full flex flex-col justify-center-safe gap-4 [&>*]:shrink-0">
           <div className="text-center">
             <div className="text-[11px] font-black uppercase tracking-[0.22em] text-amber-300">
               Act 4 Decision • Olympic Qualification Path
@@ -1558,7 +1567,7 @@ export function App() {
 
       {/* CAREER COMPLETE */}
       {career.screen === 'career-complete' && (
-        <main className="flex-1 min-h-0 overflow-y-auto px-4 py-5 max-w-2xl mx-auto w-full space-y-4">
+        <main className="flex-1 min-h-0 overflow-y-auto px-4 pt-5 safe-bottom max-w-2xl mx-auto w-full space-y-4">
           {(career.outcome === 'olympic-gold' || career.outcome === 'olympic-podium') && (
             <ConfettiBurst
               burstKey={`complete-${career.createdAt}`}
@@ -1610,13 +1619,23 @@ export function App() {
             )}
             {runPointsAwarded !== null && (
               <div
-                className="inline-block mt-2.5 px-3 py-1 rounded-full bg-black/40 border text-xs font-black omega-digits"
+                className="block w-fit mx-auto mt-2.5 px-3 py-1 rounded-full bg-black/40 border text-xs font-black omega-digits"
                 style={{ borderColor: theme.accent, color: theme.accent }}
               >
                 +{runPointsAwarded} Legacy Points Earned!
               </div>
             )}
 
+            {career.olympicMedals.some(m => m.medal) && (
+              <div className="flex justify-center gap-4 my-3">
+                {(['gold', 'silver', 'bronze'] as const).map((metal, i) => (
+                  <div key={metal} className="text-[10px] font-black uppercase tracking-widest" style={{ color: ['#fde047', '#e2e8f0', '#fdba74'][i] }}>
+                    <div className="text-2xl omega-digits">{career.olympicMedals.filter(m => m.medal === metal).length}</div>
+                    {metal}
+                  </div>
+                ))}
+              </div>
+            )}
             {/* Olympic Medal Tally */}
             {career.olympicMedals.length > 0 && (
               <div className="mt-3 flex flex-wrap justify-center gap-2">
@@ -1736,6 +1755,7 @@ export function App() {
           {/* V6: Shareable Christmas Keepsake Trophy Card (1080×1350 PNG) */}
           <button
             type="button"
+            disabled={trophyStatus !== null}
             onClick={async () => {
               swimAudio.unlock();
               swimAudio.playClick();
@@ -1776,9 +1796,9 @@ export function App() {
                 portraitKey: theme.portraitKey,
                 theme,
                 medals: career.olympicMedals,
-                bestTimesScy: career.bestTimesScy,
-                bestTimesLcm: career.bestTimesLcm,
-              });
+                meetHistory: career.meetHistory,
+                distinction: buildCareerNewspaper(career, college?.name ?? null).distinction,
+              }).catch(() => 'error' as const);
               if (result === 'cancelled') {
                 setTrophyStatus(null);
                 return;
@@ -1890,7 +1910,7 @@ export function App() {
 
       {/* Abandon Active Race Confirmation (B06) */}
       {showAbandonRaceConfirm && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/82 backdrop-blur-sm p-4">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/82 backdrop-blur-sm px-4 safe-top safe-bottom [&>div]:max-h-full [&>div]:overflow-y-auto">
           <div
             role="dialog"
             aria-modal="true"
@@ -2110,28 +2130,28 @@ export function App() {
 
       {/* V9: Christmas Morning Ending — First Olympic Gold Keepsake Modal */}
       {showChristmasEnding && career.outcome === 'olympic-gold' && (
-        <div className="fixed inset-0 z-[75] flex items-center justify-center bg-black/90 backdrop-blur-md p-4">
+        <div className="fixed inset-0 z-[75] flex items-center justify-center bg-black/90 backdrop-blur-md px-4 safe-top safe-bottom">
           <div
             role="dialog"
             aria-modal="true"
             aria-label="Merry Christmas, Thomas"
-            className="w-full max-w-md rounded-3xl border-2 border-amber-300 bg-gradient-to-b from-[#071F17] via-[#04140F] to-[#020B08] p-6 shadow-[0_0_50px_rgba(250,204,21,0.32)] text-center space-y-5"
+            className="keepsake-enter max-h-full overflow-y-auto w-full max-w-md rounded-3xl border-2 border-amber-300 bg-gradient-to-b from-[#071F17] via-[#04140F] to-[#020B08] p-6 shadow-[0_0_50px_rgba(250,204,21,0.32)] text-center space-y-5"
           >
-            <div className="text-[11px] font-black uppercase tracking-[0.28em] text-amber-300">
-              🎄 Christmas 2026 • Brisbane 2032
+            <div className="text-[10px] font-black uppercase tracking-[0.14em] text-amber-300 text-balance">
+              Christmas 2026 • Brisbane 2032
             </div>
 
             <div className="flex items-center justify-center gap-3 sm:gap-5">
               <div className="flex flex-col items-center gap-1.5">
-                <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-2xl overflow-hidden border-2 border-white/30 shadow-xl">
+                <div className="w-24 h-36 sm:w-28 sm:h-44 bg-white -rotate-3 p-1 rounded-md shadow-xl">
                   <img
                     src="./assets/intro/intro-sign.jpg"
-                    alt="5-year-old Thomas holding his Olympics sign"
-                    className="w-full h-full object-cover object-top"
+                    alt="Thomas with his Swimmer of the Week sign"
+                    className="w-full h-full object-contain bg-[#08251b]"
                   />
                 </div>
                 <span className="text-[10px] font-black uppercase tracking-wider text-white/65">
-                  Age 5 • The Sign
+                  Age 5 • The Branches
                 </span>
               </div>
 
@@ -2150,11 +2170,18 @@ export function App() {
               </div>
             </div>
 
+            <div className="omega-digits text-sm font-black text-amber-300">
+              {career.olympicMedals.filter(m => m.medal === 'gold').map(m =>
+                <div key={m.eventLabel}>{m.eventLabel} · {formatSwimTime(m.officialTimeSec)} · GOLD</div>
+              )}
+            </div>
             <p
               className="text-base sm:text-lg font-bold text-white leading-relaxed px-2"
               style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", serif' }}
             >
-              “You were five when you held that sign. Look at you now. Merry Christmas, Thomas. Love, Ryan.”
+              You were five when you held that sign. Look at you now.
+              <span className="block mt-3 text-amber-100">Merry Christmas, Thomas.</span>
+              <span className="block italic">Love, Ryan</span>
             </p>
 
             <button

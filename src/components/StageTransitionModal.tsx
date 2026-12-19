@@ -23,7 +23,7 @@ export function StageTransitionModal({
   const { theme } = data;
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center p-5 safe-top safe-bottom stadium-stripes text-center"
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center-safe overflow-y-auto [&>*]:shrink-0 px-5 safe-top safe-bottom stadium-stripes text-center"
       style={{
         background: `radial-gradient(circle at 50% 30%, ${theme.primary}, ${theme.primaryDark} 55%, ${theme.bgDark} 92%)`,
       }}

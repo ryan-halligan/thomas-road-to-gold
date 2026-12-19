@@ -120,7 +120,7 @@ export function RecruitingPortal({
   if (signingCollege) {
     return (
       <div
-        className="fixed inset-0 z-50 flex flex-col items-center justify-center p-5 text-center overflow-hidden"
+        className="fixed inset-0 z-50 flex flex-col items-center justify-center-safe px-5 safe-top safe-bottom text-center overflow-y-auto"
         style={{
           background: `radial-gradient(circle at 50% 35%, ${signingCollege.theme.primary}, ${signingCollege.theme.primaryDark} 58%, ${signingCollege.theme.bgDark} 94%)`,
         }}
@@ -159,6 +159,14 @@ export function RecruitingPortal({
             {signingCollege.conference} • {visitedIds.length} Official Visit
             {visitedIds.length === 1 ? '' : 's'} (+{visitedIds.length} Composure!)
           </p>
+          <div className="keepsake-enter rounded-2xl border border-white/20 bg-black/40 px-4 py-3 text-left">
+            <div className="text-[10px] font-black tracking-widest text-amber-200 uppercase">Halligan family chat · Ryan</div>
+            <div className="text-sm font-semibold text-white mt-1">
+              {signingCollege.id === 'gt'
+                ? 'Uncle Tim just got company on the Georgia Tech wall.'
+                : 'Send me your ' + signingCollege.shortName + ' shirt size. I’m ordering two. See you at the first meet.'}
+            </div>
+          </div>
           <button
             type="button"
             onClick={() => onCommit(signingCollege.id, visitedIds.length)}
@@ -256,7 +264,7 @@ export function RecruitingPortal({
       {/* Selected School Official Visit Preview Card */}
       {selectedCollege && (
         <div
-          className="rounded-2xl border-2 p-3.5 shrink-0 shadow-xl"
+          className="rounded-2xl border-2 p-3.5 shrink-0 max-h-[52%] overflow-y-auto shadow-xl"
           style={{
             backgroundColor: selectedCollege.theme.surface,
             borderColor: selectedCollege.theme.accent,
@@ -280,7 +288,7 @@ export function RecruitingPortal({
                 >
                   #{selectedCollege.rank}
                 </span>
-                <span className="text-base sm:text-lg font-black text-white truncate">
+                <span className="text-base sm:text-lg font-black text-white leading-tight">
                   {selectedCollege.name}
                 </span>
               </div>
@@ -349,7 +357,7 @@ export function RecruitingPortal({
 
       {/* Quick Sign Confirmation Modal (W11) */}
       {confirmCollege && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm px-4 safe-top safe-bottom [&>div]:max-h-full [&>div]:overflow-y-auto">
           <div
             role="dialog"
             aria-modal="true"

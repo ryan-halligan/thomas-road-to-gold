@@ -714,6 +714,10 @@ export function PoolCanvas({
     let accumulator = 0;
     let hudTimer = 0;
     let animTime = 0;
+    let cameraZoom = 1.02;
+    let cameraPan = 0;
+    let previousFrame = 0;
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
     const renderArena = (state: RaceState) => {
       const canvas = canvasRef.current;
@@ -760,11 +764,17 @@ export function PoolCanvas({
         state.phase === 'set'
           ? W * 0.032
           : (0.5 - playerVisX) * W * 0.028;
-      ctx.translate(W / 2 + targetPanX, H / 2);
-      ctx.scale(targetZoom, targetZoom);
+      // Ease cuts between the start, the final kick and the touch. Physics stays fixed-step.
+      const blend = 1 - Math.exp(-9 * (animTime - previousFrame));
+      previousFrame = animTime;
+      cameraZoom += (targetZoom - cameraZoom) * blend;
+      cameraPan += (targetPanX - cameraPan) * blend;
+      const scale = motion.matches ? 1 : cameraZoom;
+      ctx.translate(W / 2 + (motion.matches ? 0 : cameraPan), H / 2);
+      ctx.scale(scale, scale);
       ctx.translate(-W / 2, -H / 2);
 
-      if (state.shake > 0.01) {
+      if (!motion.matches && state.shake > 0.01) {
         // V6: Crisp brief micro screen-shake (2–4px, <140ms)
         const mag = Math.min(4.2, state.shake * 10.5);
         ctx.translate(
@@ -1393,7 +1403,7 @@ export function PoolCanvas({
             activePlayer.progress >= state.config.visualLengths - 0.5 &&
             activePlayer.stamina >= 22 &&
             state.swimmers.some(
-              (s) => !s.isPlayer && !s.isGhost && Math.abs(s.progress - activePlayer.progress) <= 0.18
+              (s) => !s.isPlayer && !s.isGhost && !s.finished && Math.abs(s.progress - activePlayer.progress) <= 0.18
             )
           ) {
             cf.halliganKick = true;
@@ -1416,7 +1426,7 @@ export function PoolCanvas({
             state.currentTapRate >= 4.2
           ) {
             cf.surged = true;
-            postCommentary('HALLIGAN IS CHARGING — TAKING THE LEAD!', animTime);
+            postCommentary('HALLIGAN LEADS • HOLD IT TO THE WALL!', animTime);
           }
         }
         // V6: Subtle pitch-rising cadence chime when holding optimal final-50 sprint!
@@ -1514,11 +1524,12 @@ export function PoolCanvas({
     (hud.phase === 'racing' && (hud.reactionTimeSec === null || hud.turnInGoldWindow));
   const actionReady = hud.phase === 'racing' && hud.turnWindowOpen && !hud.turnInGoldWindow;
 
-  const rivalDeltaText = hud.rivalGap
-    ? hud.rivalGap.gapSec <= 0
-      ? `${hud.rivalGap.name} -${Math.abs(hud.rivalGap.gapSec).toFixed(2)}s`
-      : `${hud.rivalGap.name} +${hud.rivalGap.gapSec.toFixed(2)}s`
-    : null;
+  const beforeHorn = hud.phase === 'ready' || hud.phase === 'set';
+  const rivalDeltaText = !hud.rivalGap || beforeHorn
+    ? null
+    : Math.abs(hud.rivalGap.gapSec) < 0.005
+      ? `${hud.rivalGap.name} EVEN`
+      : `${hud.rivalGap.name} ${hud.rivalGap.gapSec > 0 ? '+' : ''}${hud.rivalGap.gapSec.toFixed(2)}s`;
 
   const [commFlagsRefObj] = useState(() => ({ perfWallsCelebrated: false }));
   const readyQuote = getReadyRoomQuote({
@@ -1634,10 +1645,14 @@ export function PoolCanvas({
                 </div>
               )}
               <div className="omega-digits text-lg sm:text-xl font-black leading-none text-white">
-                {formatOrdinal(hud.rank)}
-                <span className="text-[10px] text-white/55 font-bold">
-                  /{hud.laneCount}
-                </span>
+                {beforeHorn ? (
+                  <span className="text-sm">LANE {hud.playerLaneNumber}</span>
+                ) : (
+                  <>
+                    {formatOrdinal(hud.rank)}
+                    <span className="text-[10px] text-white/55 font-bold">/{hud.laneCount}</span>
+                  </>
+                )}
               </div>
             </div>
             {rivalDeltaText && (
@@ -1830,7 +1845,7 @@ export function PoolCanvas({
         )}
 
         {hud.phase === 'ready' && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/50 backdrop-blur-[1px] px-4 text-center">
+          <div className="absolute inset-0 flex flex-col items-center justify-center-safe overflow-y-auto bg-black/55 backdrop-blur-[1px] p-3 text-center [&>*]:shrink-0">
             <div
               className="text-[11px] font-black uppercase tracking-[0.2em] mb-1"
               style={{ color: theme.accent }}
@@ -1840,8 +1855,13 @@ export function PoolCanvas({
             <div className="text-xl sm:text-2xl font-black text-white leading-tight">
               {hud.meetTitle}
             </div>
-            <div className="text-xs text-white/90 mt-1.5 max-w-sm">
-              Cruise at <span className="font-black" style={{ color: theme.accent }}>3–4 taps/s</span> early, follow the white target line, then unleash <span className="font-black" style={{ color: theme.accent }}>5+ taps/s</span> on the final lap!
+            <div className="mt-2 rounded-xl border border-white/15 bg-slate-950/80 px-3 py-2 text-xs font-semibold leading-relaxed">
+              <span className="sm:hidden">Tap center on the horn · Alternate L / R</span>
+              <span className="hidden sm:inline">Space on the horn · Alternate ← / →</span>
+              <div>Cruise 3–4/s · Last 50 <strong className="text-amber-300">5+/s</strong></div>
+              <div className="text-amber-300 font-black">
+                <span className="sm:hidden">Tap center</span><span className="hidden sm:inline">Press Space</span> when the wall ring turns gold
+              </div>
             </div>
 
             {/* V8 Director's Cut Idea 1: 1-Line Ready-Room Rival Trash Talk / Encouragement */}
@@ -1960,8 +1980,8 @@ export function PoolCanvas({
                   ? 'EASE OFF! RECOVER'
                   : hud.underwater
                     ? hud.turnsGold > 0 && hud.currentLength > 1
-                      ? `15m SURGE • GOLD ${hud.turnsGold}/${hud.totalTurns}`
-                      : '15m SURGE'
+                      ? `BREAKOUT • GOLD ${hud.turnsGold}/${hud.totalTurns}`
+                      : 'BREAKOUT'
                     : hud.isFinalLength
                       ? hud.tapRate >= 4.6
                         ? `🔥 HOLD IT! ${hud.tapRate.toFixed(1)}/s`
@@ -2039,7 +2059,7 @@ export function PoolCanvas({
           onPointerUp={releasePress}
           onPointerCancel={releasePress}
           onPointerLeave={releasePress}
-          aria-label={isStartAction ? 'Dive Start' : 'Wall Flip Turn'}
+          aria-label={isStartAction ? (hud.isBackstrokeStart ? 'Backstroke Start' : 'Dive Start') : 'Wall Turn'}
           className="touch-btn relative overflow-hidden min-w-[104px] sm:min-w-[132px] h-20 sm:h-16 rounded-2xl border-2 font-black text-sm sm:text-base tracking-wider flex flex-col items-center justify-center transition-transform cursor-pointer"
           style={
             actionHot

@@ -11,7 +11,7 @@ export interface MusicTrackMeta {
 }
 
 export const MUSIC_TRACKS: MusicTrackMeta[] = [
-  { id: 'olympic', icon: '🏅', name: 'Olympic Fanfare', vibe: 'Upbeat London 2012 anthem' },
+  { id: 'olympic', icon: '🏅', name: 'Olympic Fanfare', vibe: 'Bright brass & stadium drums' },
   { id: 'arcade', icon: '🕹️', name: '8-Bit Sprint', vibe: 'Fast retro arcade chiptune' },
   { id: 'lofi', icon: '🌊', name: 'Pool Deck Lo-Fi', vibe: 'Chill warm synth groove' },
   { id: 'hype', icon: '⚡', name: 'Brisbane Night Hype', vibe: 'Driving stadium electronic' },
@@ -153,6 +153,8 @@ class SwimAudioEngine {
   private ctx: AudioContext | null = null;
   private masterOut: GainNode | null = null;
   private bgmGain: GainNode | null = null;
+  private trackBus: GainNode | null = null;
+  private nextBeat = 0;
   private bgmTimer: number | null = null;
   private bgmStep: number = 0;
   private bgmMode: 'menu' | 'race' = 'menu';
@@ -185,6 +187,7 @@ class SwimAudioEngine {
   }
 
   public setMusicTrack(track: MusicTrackId): void {
+    if (track === this.bgmTrack) return;
     this.bgmTrack = track;
     this.bgmStep = 0;
     try {
@@ -228,7 +231,7 @@ class SwimAudioEngine {
         const now = this.ctx.currentTime;
         this.masterOut.gain.cancelScheduledValues(now);
         this.masterOut.gain.setValueAtTime(Math.max(0.0001, this.masterOut.gain.value), now);
-        this.masterOut.gain.linearRampToValueAtTime(0.0001, now + 0.05);
+        this.masterOut.gain.linearRampToValueAtTime(0, now + 0.05);
       }
       this.stopCrowdRoar();
       this.stopBgmLoop();
@@ -355,11 +358,28 @@ class SwimAudioEngine {
   }
 
   private startBgmLoop(): void {
-    if (this.bgmTimer !== null || this.muted || this.bgmTrack === 'off' || !this.userUnlocked || typeof window === 'undefined') return;
+    if (!this.ctx || !this.bgmGain || this.bgmTimer !== null || this.muted || this.bgmTrack === 'off' || !this.userUnlocked || typeof window === 'undefined') return;
+    if (document.hidden) return;
+    const ctx = this.ctx;
     const pattern = TRACK_PATTERNS[this.bgmTrack];
-    this.bgmTimer = window.setInterval(() => {
-      this.playBgmStep();
-    }, Math.round(pattern.stepSec * 1000));
+    const bus = ctx.createGain();
+    bus.gain.value = 0;
+    bus.gain.linearRampToValueAtTime(1, ctx.currentTime + 0.04);
+    bus.connect(this.bgmGain);
+    this.trackBus = bus;
+
+    // Schedule on the audio clock so canvas frame time never sets the tempo.
+    this.nextBeat = ctx.currentTime + 0.025;
+    const schedule = () => {
+      if (ctx.state !== 'running' || document.hidden || this.trackBus !== bus) return;
+      if (this.nextBeat < ctx.currentTime) this.nextBeat = ctx.currentTime + 0.015;
+      while (this.nextBeat < ctx.currentTime + 0.14) {
+        this.playBgmStep(this.nextBeat, bus);
+        this.nextBeat += pattern.stepSec;
+      }
+    };
+    schedule();
+    this.bgmTimer = window.setInterval(schedule, 65);
   }
 
   private stopBgmLoop(): void {
@@ -367,17 +387,26 @@ class SwimAudioEngine {
       window.clearInterval(this.bgmTimer);
       this.bgmTimer = null;
     }
+    // Release already scheduled chords too. Keep the horn and splash bus live.
+    const bus = this.trackBus;
+    if (bus) {
+      const now = bus.context.currentTime;
+      bus.gain.cancelScheduledValues(now);
+      bus.gain.setValueAtTime(bus.gain.value, now);
+      bus.gain.linearRampToValueAtTime(0, now + 0.04);
+      window.setTimeout(() => bus.disconnect(), 100);
+      this.trackBus = null;
+    }
   }
 
-  private playBgmStep(): void {
+  private playBgmStep(now: number, bus: GainNode): void {
     if (this.bgmTrack === 'off') return;
     const ctx = this.ready();
-    if (!ctx || !this.bgmGain || document.hidden) return;
+    if (!ctx) return;
     const pattern = TRACK_PATTERNS[this.bgmTrack];
     const stepSec = pattern.stepSec;
     const step = this.bgmStep % 64;
     this.bgmStep = (this.bgmStep + 1) % 64;
-    const now = ctx.currentTime + 0.02;
     const bar = Math.floor(step / 8);
     const beatInBar = step % 8;
 
@@ -386,7 +415,7 @@ class SwimAudioEngine {
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
       filter.frequency.setValueAtTime(this.bgmTrack === 'lofi' ? 760 : this.bgmEra === 'olympic' ? 1280 : 920, now);
-      filter.connect(this.bgmGain);
+      filter.connect(bus);
       const dur = stepSec * 7.6;
       chord.forEach((freq) => {
         const osc = ctx.createOscillator();
@@ -415,7 +444,16 @@ class SwimAudioEngine {
       g.gain.linearRampToValueAtTime(this.bgmTrack === 'hype' ? 0.044 : 0.055, now + 0.015);
       g.gain.exponentialRampToValueAtTime(0.001, now + stepSec * 0.9);
       osc.connect(g);
-      g.connect(this.bgmGain);
+      if (this.bgmTrack === 'hype') {
+        // Keep the bass audible on phone speakers without the saw's bright edge.
+        const low = ctx.createBiquadFilter();
+        low.type = 'lowpass';
+        low.frequency.value = 720;
+        g.connect(low);
+        low.connect(bus);
+      } else {
+        g.connect(bus);
+      }
       osc.start(now);
       osc.stop(now + stepSec);
     }
@@ -427,7 +465,7 @@ class SwimAudioEngine {
       const topCutoff = this.bgmEra === 'olympic' ? pattern.filterCutoff + 350 : pattern.filterCutoff;
       filter.frequency.setValueAtTime(topCutoff, now);
       filter.frequency.exponentialRampToValueAtTime(Math.max(650, topCutoff * 0.52), now + stepSec * 1.5);
-      filter.connect(this.bgmGain);
+      filter.connect(bus);
 
       const osc1 = ctx.createOscillator();
       const osc2 = ctx.createOscillator();
@@ -437,7 +475,7 @@ class SwimAudioEngine {
       osc1.frequency.setValueAtTime(leadFreq, now);
       osc2.frequency.setValueAtTime(leadFreq * 1.003, now);
       const dur = pattern.melody[(step + 1) % 64] === 0 ? stepSec * 1.75 : stepSec * 0.88;
-      const leadPeak = this.bgmTrack === 'arcade' ? 0.032 : 0.042;
+      const leadPeak = this.bgmTrack === 'arcade' ? 0.027 : this.bgmTrack === 'hype' ? 0.034 : 0.042;
       g.gain.setValueAtTime(0.001, now);
       g.gain.linearRampToValueAtTime(leadPeak, now + 0.018);
       g.gain.exponentialRampToValueAtTime(0.001, now + dur);
@@ -470,10 +508,11 @@ class SwimAudioEngine {
       kick.type = 'sine';
       kick.frequency.setValueAtTime(this.bgmTrack === 'hype' ? 140 : 125, now);
       kick.frequency.exponentialRampToValueAtTime(46, now + 0.09);
-      kg.gain.setValueAtTime(this.bgmTrack === 'lofi' ? 0.04 : 0.055, now);
+      kg.gain.setValueAtTime(0, now);
+      kg.gain.linearRampToValueAtTime(this.bgmTrack === 'lofi' ? 0.04 : 0.055, now + 0.004);
       kg.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
       kick.connect(kg);
-      kg.connect(this.bgmGain);
+      kg.connect(bus);
       kick.start(now);
       kick.stop(now + 0.11);
     } else if ((this.bgmTrack === 'hype' || this.bgmTrack === 'arcade' || this.bgmEra === 'ncaa' || this.bgmEra === 'olympic') && (beatInBar === 2 || beatInBar === 6)) {
@@ -485,7 +524,7 @@ class SwimAudioEngine {
       tg.gain.setValueAtTime(this.bgmTrack === 'lofi' ? 0.022 : 0.04, now);
       tg.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
       tom.connect(tg);
-      tg.connect(this.bgmGain);
+      tg.connect(bus);
       tom.start(now);
       tom.stop(now + 0.1);
       if (this.noiseBuffer) {
@@ -499,7 +538,7 @@ class SwimAudioEngine {
         sg.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
         sn.connect(bp);
         bp.connect(sg);
-        sg.connect(this.bgmGain);
+        sg.connect(bus);
         sn.start(now);
         sn.stop(now + 0.08);
       }
@@ -514,7 +553,7 @@ class SwimAudioEngine {
       hg.gain.exponentialRampToValueAtTime(0.001, now + 0.038);
       hat.connect(hp);
       hp.connect(hg);
-      hg.connect(this.bgmGain);
+      hg.connect(bus);
       hat.start(now);
       hat.stop(now + 0.045);
     }

@@ -414,7 +414,37 @@ export const STORY_EVENTS: StoryEventCard[] = [
     ],
   },
 
-  // ===================== ACT 2: DUNWOODY HS & FAMILY (12 cards) =====================
+  // ===================== ACT 2: DUNWOODY HS & FAMILY (13 cards) =====================
+  {
+    id: 'act2-coach-dad-deck',
+    act: 2,
+    icon: '⏱️',
+    category: 'Dunwoody Coach • Dad',
+    title: 'Swimming for Coach Michael Halligan',
+    body: 'Your dad, Michael Halligan, is pacing the Dunwoody pool deck with his stopwatch around his neck. He grins as you step up to the lane: "No special treatment at varsity practice, Thomas—show the Wildcats how we work the walls!"',
+    choices: [
+      {
+        label: 'Lead the lane & crush Dad’s main set',
+        tag: '+UW +END +FAT',
+        effect: {
+          underwaters: 3.0,
+          endurance: 2.4,
+          fatigue: 11,
+          resultText: 'Coach Michael clicked his stopwatch and couldn’t hide the proud dad smile!',
+        },
+      },
+      {
+        label: 'Ask Dad for his veteran pacing advice',
+        tag: '+COMP +PEAK -FAT',
+        effect: {
+          composure: 3.2,
+          taperBonus: 10,
+          fatigue: -6,
+          resultText: 'Coach Dad broke down every split—your race IQ just jumped a level.',
+        },
+      },
+    ],
+  },
   {
     id: 'act2-mcauley-rings',
     act: 2,
@@ -752,7 +782,7 @@ export const STORY_EVENTS: StoryEventCard[] = [
     icon: '🎥',
     category: 'Recruiting Showcase',
     title: 'Posting Your 15m Underwater Reel',
-    body: 'Your coach films a crisp side-angle clip of your dolphin kicks tearing past the 15m mark. Coaches are checking DMs tonight.',
+    body: 'Coach Michael Halligan (Dad) films a crisp side-angle clip of your dolphin kicks tearing past the 15m mark. D1 coaches are checking DMs tonight.',
     choices: [
       {
         label: 'Send it to Top 25 coaching staffs',
@@ -1232,7 +1262,7 @@ export const STORY_EVENTS: StoryEventCard[] = [
     icon: '❤️',
     category: 'Final Night',
     title: 'Text From Home Before the Olympic Final',
-    body: '"From The Branches pool at age 5 to the biggest pool on Earth tonight. We’re already proud of you, Thomas. Have fun & fly off the walls!"',
+    body: '"From The Branches pool at age 5, to coaching you on the Dunwoody deck, to the biggest pool on Earth tonight. We’re already proud of you, Thomas. Have fun & fly off the walls!" — Mom & Coach Dad',
     choices: [
       {
         label: 'Breathe deep & step into history',

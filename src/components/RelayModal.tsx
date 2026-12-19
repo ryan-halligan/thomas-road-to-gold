@@ -434,23 +434,23 @@ export function RelayModal({ spec, theme, onComplete }: RelayModalProps) {
 
   const activeSpec = specRef.current;
 
-  // V9: 0.28 Revenge Moment dramatic title card when Dynamo beats SwimAtlanta! (Strictly above early return!)
+  const beatSwimAtlanta = activeSpec.id === 'dynamo-400mr' && outcome && outcome.ourTotalSec < outcome.rivalTotalSec;
+  // A rivalry win counts even when another club takes first.
   useEffect(() => {
-    if (phase === 'done' && outcome?.won && activeSpec.id === 'dynamo-400mr') {
+    if (phase === 'done' && beatSwimAtlanta) {
       setShowRevengeOverlay(true);
       setRevengeStep(0);
       swimAudio.playRedemptionSting();
       const t1 = setTimeout(() => setRevengeStep(1), 850);
       const t2 = setTimeout(() => setRevengeStep(2), 1750);
-      const t3 = setTimeout(() => setShowRevengeOverlay(false), 3100);
+
       return () => {
         clearTimeout(t1);
         clearTimeout(t2);
-        clearTimeout(t3);
       };
     }
     setShowRevengeOverlay(false);
-  }, [phase, outcome, activeSpec.id]);
+  }, [phase, beatSwimAtlanta]);
 
   if (phase === 'leadoff') {
     return (
@@ -502,12 +502,14 @@ export function RelayModal({ spec, theme, onComplete }: RelayModalProps) {
   const rivalActiveLeg = activeSpec.legs2to4[rivalLegIdx] ?? activeSpec.legs2to4[2];
   const cheerCapped = cheers >= RELAY_MAX_CHEERS;
 
-  // Live running gap between our team and rival team on the shared cumulative clock (W01)
-  const ourTotalProg = 1 + ourLegIdx + ourLegProg;
-  const rivalTotalProg = 1 + rivalLegIdx + rivalLegProg;
-  const liveGapSec = Number(
-    ((ourTotalProg - rivalTotalProg) * 53 + (leadoffRival - leadoffOur) * 0.25).toFixed(2)
-  );
+  // Compare the two clocks at exactly the same distance, including exchange gaps.
+  const rivalAtOurPosition = activeSpec.legs2to4.reduce((time, leg, i) =>
+    time + leg.rivalSplitTargetSec * (i < ourLegIdx ? 1 : i === ourLegIdx ? ourLegProg : 0),
+    leadoffRival);
+  const ourTouch = frozenSplitsView[2] === null
+    ? Math.max(leadoffOur, watchClockSec)
+    : frozenSplitsView.reduce<number>((sum, split) => sum + (split ?? 0), leadoffOur);
+  const liveGapSec = Number((rivalAtOurPosition - ourTouch).toFixed(2));
   const gapLabel =
     Math.abs(liveGapSec) < 0.02
       ? 'DEAD EVEN'
@@ -516,7 +518,7 @@ export function RelayModal({ spec, theme, onComplete }: RelayModalProps) {
         : `${liveGapSec.toFixed(2)}s BEHIND`;
 
   const revengeMargin = outcome
-    ? Math.max(0.01, Math.abs(outcome.rivalTotalSec - outcome.ourTotalSec)).toFixed(2)
+    ? Math.abs(outcome.rivalTotalSec - outcome.ourTotalSec).toFixed(2)
     : '0.01';
 
   return (
@@ -526,37 +528,42 @@ export function RelayModal({ spec, theme, onComplete }: RelayModalProps) {
       role="dialog"
       aria-modal="true"
       aria-label={activeSpec.title}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 safe-top safe-bottom stadium-stripes outline-none overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center-safe justify-center p-4 safe-top safe-bottom stadium-stripes outline-none overflow-y-auto"
       style={{
         background: `radial-gradient(circle at 50% 25%, ${theme.primary}, ${theme.primaryDark} 60%, ${theme.bgDark} 94%)`,
       }}
     >
       {showRevengeOverlay && phase === 'done' && outcome && (
-        <div
-          onClick={() => setShowRevengeOverlay(false)}
-          className="fixed inset-0 z-[70] flex flex-col items-center justify-center bg-[#030A07]/95 backdrop-blur-md p-6 text-center cursor-pointer select-none"
+        <button
+          type="button"
+          aria-label="See official relay result"
+          onClick={() => { if (continueUnlocked) setShowRevengeOverlay(false); }}
+          className="fixed inset-0 z-[70] flex flex-col items-center justify-center-safe bg-[#030A07]/95 backdrop-blur-md px-4 safe-top safe-bottom overflow-y-auto text-center cursor-pointer select-none"
         >
-          <div className="space-y-4 max-w-sm">
+          <div className="keepsake-enter space-y-4 max-w-sm w-full">
+            <div className="text-xs font-black tracking-widest text-white">DYNAMO • 400 MEDLEY RELAY</div>
+            <div className="text-xs text-emerald-100/85">Thomas · Johnny · Colin · King</div>
             <div className="text-sm sm:text-base font-black uppercase tracking-[0.26em] text-rose-400 omega-digits">
               2026 — LOST BY 0.28
             </div>
             {revengeStep >= 1 && (
               <div className="text-xl sm:text-2xl font-black uppercase tracking-[0.18em] text-emerald-300 omega-digits">
-                TODAY — WON BY {revengeMargin}
+                Today · Beat SwimAtlanta by {revengeMargin}s
               </div>
             )}
             {revengeStep >= 2 && (
-              <div className="text-4xl sm:text-5xl font-black uppercase tracking-[0.14em] text-[#FACC15] drop-shadow-[0_0_24px_rgba(250,204,21,0.75)]">
+              <div className="text-3xl sm:text-4xl font-black uppercase tracking-[0.08em] text-[#FACC15] drop-shadow-[0_0_24px_rgba(250,204,21,0.75)]">
                 REDEMPTION.
               </div>
             )}
-            <div className="pt-4 text-[10px] font-bold uppercase tracking-[0.2em] text-white/45">
-              Tap anywhere to continue
+            <div className="pt-4 text-xs font-black uppercase tracking-widest text-white/85">
+              See official result →
             </div>
           </div>
-        </div>
+        </button>
       )}
       <div
+        inert={showRevengeOverlay}
         className="w-full max-w-md rounded-3xl border-2 p-5 shadow-2xl space-y-4 my-auto"
         style={{ backgroundColor: theme.bgDark, borderColor: theme.accent }}
       >
@@ -737,7 +744,7 @@ export function RelayModal({ spec, theme, onComplete }: RelayModalProps) {
           <>
             <div
               className={`rounded-2xl border-2 p-3 text-center ${
-                outcome.won
+                outcome.won || beatSwimAtlanta
                   ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
                   : outcome.rank <= 3 && activeSpec.id === 'olympic-4x100mr'
                     ? 'bg-amber-500/20 border-amber-300 text-amber-100'
@@ -745,17 +752,19 @@ export function RelayModal({ spec, theme, onComplete }: RelayModalProps) {
               }`}
             >
               <div className="text-lg font-black">
-                {outcome.won
-                  ? activeSpec.id === 'olympic-4x100mr'
+                {activeSpec.id === 'dynamo-400mr'
+                  ? beatSwimAtlanta
+                    ? `🔥 BEAT SWIMATLANTA • #${outcome.rank} OF ${outcome.fieldSize}`
+                    : outcome.ourTotalSec === outcome.rivalTotalSec
+                      ? 'TIED SWIMATLANTA!'
+                      : `FINISHED #${outcome.rank} OF ${outcome.fieldSize}`
+                  : outcome.won
                     ? '🥇 OLYMPIC RELAY GOLD!!'
-                    : `🔥 BEAT ${activeSpec.rivalTeam.toUpperCase()}!!`
-                  : activeSpec.id === 'olympic-4x100mr'
-                    ? outcome.rank === 2
+                    : outcome.rank === 2
                       ? '🥈 OLYMPIC RELAY SILVER!'
                       : outcome.rank === 3
                         ? '🥉 OLYMPIC RELAY BRONZE!'
-                        : `#${outcome.rank} PLACE OF ${outcome.fieldSize} NATIONS`
-                    : `FINISHED #${outcome.rank} OF ${outcome.fieldSize}`}
+                        : `#${outcome.rank} PLACE OF ${outcome.fieldSize} NATIONS`}
               </div>
               <div className="omega-digits text-sm font-black mt-1 text-white">
                 {activeSpec.ourTeam} {formatSwimTime(outcome.ourTotalSec)} vs{' '}

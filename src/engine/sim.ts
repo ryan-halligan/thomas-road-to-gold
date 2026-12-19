@@ -963,7 +963,7 @@ export function recordRelayOutcome(prev: CareerState, relayId: 'dynamo-400mr' | 
   };
   if (relayId === 'dynamo-400mr') {
     next.dynamoRelayDone = true;
-    if (outcome.won) {
+    if (outcome.ourTotalSec < outcome.rivalTotalSec) {
       next.composure = clamp(next.composure + 3, 40, BALANCE.maxStat);
       pushLog(next, '🔥 Dynamo avenged SwimAtlanta in the 400 Medley Relay!', 'accent');
     } else {
@@ -1285,12 +1285,12 @@ export function advanceAfterMeet(prev: CareerState): CareerState {
       next.pendingStageTransition = {
         badge: 'Act 2 • High School Varsity',
         headline: 'WELCOME TO DUNWOODY HIGH SCHOOL!',
-        subtitle: 'Wildcats Varsity • First up: Dunwoody vs. Chamblee!',
+        subtitle: 'Wildcats Varsity • Coached by Dad (Michael Halligan) • First up: vs. Chamblee!',
         ctaLabel: "LET'S GO →",
         theme: DUNWOODY_THEME,
       };
       next.screen = 'stage-transition';
-      pushLog(next, 'Act 2: Welcome to Dunwoody High School!', 'accent');
+      pushLog(next, 'Act 2: Welcome to Dunwoody High School — swimming for Coach Michael Halligan (Dad)!', 'accent');
       return next;
     }
   } else if (nextMeet.order === 5 || nextMeet.order === 6) {

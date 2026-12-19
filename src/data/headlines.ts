@@ -135,16 +135,16 @@ export function buildCareerNewspaper(
               ? `NCAA FINALIST: HALLIGAN SHINES FOR ${(collegeName ?? 'D1').toUpperCase()}`
               : 'DYNAMO TO DUNWOODY: HALLIGAN BUILDS MOMENTUM FOR NEXT RUN';
 
-  const bestEntry =
-    [...career.meetHistory]
-      .sort((a, b) => {
-        if (a.rank !== b.rank) return a.rank - b.rank;
-        return a.officialTimeSec - b.officialTimeSec;
-      })[0] ?? null;
-
-  const bestSwim = bestEntry
-    ? `${bestEntry.eventLabel} (${bestEntry.course}) — ${formatSwimTime(bestEntry.officialTimeSec)} at ${bestEntry.meetName}`
-    : '200 Backstroke — Dynamo Swim Club';
+  // A 100 time is not comparable to a 200. Honor the biggest stage reached.
+  const podium = career.olympicMedals.filter(m => m.medal).sort((a, b) => a.rank - b.rank)[0];
+  const bestEntry = [...career.meetHistory].reverse().sort((a,b) =>
+    (a.rank - b.rank) || (b.act - a.act)
+  )[0];
+  const bestSwim = podium
+    ? `${podium.eventLabel} · ${formatSwimTime(podium.officialTimeSec)} · Brisbane ${podium.medal}`
+    : bestEntry
+      ? `${bestEntry.eventLabel} (${bestEntry.course}) · ${formatSwimTime(bestEntry.officialTimeSec)} at ${bestEntry.meetName}`
+      : '200 Backstroke · Dynamo Swim Club';
 
   const highlight =
     totalMedals > 0
