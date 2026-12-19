@@ -248,7 +248,7 @@ export function RelayModal({ spec, theme, onComplete }: RelayModalProps) {
       if (watchStartedRef.current) return;
       const st = raceStateRef.current;
       const player = getPlayerSwimmer(st);
-      if (player && (player.finished || player.progress >= 0.998)) {
+      if (player && (player.finished || player.progress / st.config.visualLengths >= 0.998)) {
         stuckMs += 250;
         if (stuckMs >= 900) {
           handleLeadoffFinish(st);
@@ -423,6 +423,13 @@ export function RelayModal({ spec, theme, onComplete }: RelayModalProps) {
     onComplete(outcome);
   };
 
+  // Auto-clear incoming swimmer exchange banner after 1.15s (W01) — must sit above conditional return!
+  useEffect(() => {
+    if (!exchangeBanner) return;
+    const t = setTimeout(() => setExchangeBanner(null), 1150);
+    return () => clearTimeout(t);
+  }, [exchangeBanner]);
+
   const activeSpec = specRef.current;
 
   if (phase === 'leadoff') {
@@ -470,13 +477,6 @@ export function RelayModal({ spec, theme, onComplete }: RelayModalProps) {
       </div>
     );
   }
-
-  // Auto-clear incoming swimmer exchange banner after 1.15s (W01)
-  useEffect(() => {
-    if (!exchangeBanner) return;
-    const t = setTimeout(() => setExchangeBanner(null), 1150);
-    return () => clearTimeout(t);
-  }, [exchangeBanner]);
 
   const ourActiveLeg = activeSpec.legs2to4[ourLegIdx] ?? activeSpec.legs2to4[2];
   const rivalActiveLeg = activeSpec.legs2to4[rivalLegIdx] ?? activeSpec.legs2to4[2];
