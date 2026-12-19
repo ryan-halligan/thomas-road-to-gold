@@ -40,6 +40,15 @@ body,
   padding-bottom: max(env(safe-area-inset-bottom), 0.75rem);
 }
 
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 @keyframes pulse-ring {
   0% {
     transform: scale(0.95);

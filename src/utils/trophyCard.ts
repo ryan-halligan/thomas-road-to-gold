@@ -155,7 +155,7 @@ export async function renderTrophyCardBlob(data: TrophyCardData): Promise<Blob |
 
   ctx.font = '900 62px system-ui, -apple-system, sans-serif';
   ctx.fillStyle = '#FDE047';
-  ctx.fillText(data.outcomeHeadline.toUpperCase(), W / 2, 585);
+  ctx.fillText(data.outcomeHeadline.toUpperCase(), W / 2, 585, W - 140);
 
   let nextY = 640;
 
@@ -301,7 +301,7 @@ export async function renderTrophyCardBlob(data: TrophyCardData): Promise<Blob |
 
 export async function shareOrDownloadTrophyCard(
   data: TrophyCardData
-): Promise<'shared' | 'downloaded' | 'error'> {
+): Promise<'shared' | 'downloaded' | 'cancelled' | 'error'> {
   const blob = await renderTrophyCardBlob(data);
   if (!blob) return 'error';
 
@@ -325,7 +325,7 @@ export async function shareOrDownloadTrophyCard(
     } catch (err) {
       // User cancelled share sheet vs unsupported — fall through cleanly on non-abort errors
       if (err instanceof DOMException && err.name === 'AbortError') {
-        return 'shared';
+        return 'cancelled';
       }
     }
   }

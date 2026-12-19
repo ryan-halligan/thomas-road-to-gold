@@ -1,5 +1,5 @@
 // Lightweight Offline PWA Service Worker (B31) — scoped cleanly to './' for GitHub Pages
-const CACHE_NAME = 'thomas-rtg-v9-christmas-final';
+const CACHE_NAME = 'thomas-rtg-v9-1-christmas-final';
 
 const APP_SHELL = [
   './',
@@ -45,8 +45,10 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy));
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy));
+          }
           return res;
         })
         .catch(() => caches.match('./index.html'))
@@ -65,7 +67,7 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => cached);
+        .catch(() => cached || Response.error());
       return cached || networkFetch;
     })
   );

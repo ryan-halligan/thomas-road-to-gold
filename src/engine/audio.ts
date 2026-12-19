@@ -191,7 +191,7 @@ class SwimAudioEngine {
 
       // iOS can enter 'suspended' OR 'interrupted' after backgrounding/locking
       if (this.ctx.state !== 'running') {
-        void this.ctx.resume();
+        void this.ctx.resume().catch(() => {});
         // Play a 1-sample silent buffer inside the gesture to force iOS WebAudio hardware wake-up
         const silent = this.ctx.createBuffer(1, 1, this.ctx.sampleRate);
         const src = this.ctx.createBufferSource();
@@ -388,7 +388,7 @@ class SwimAudioEngine {
   private ready(): AudioContext | null {
     if (this.muted || !this.userUnlocked || !this.ctx) return null;
     if (this.ctx.state !== 'running') {
-      void this.ctx.resume();
+      void this.ctx.resume().catch(() => {});
       return null;
     }
     return this.ctx;

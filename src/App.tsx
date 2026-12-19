@@ -300,7 +300,7 @@ export function App() {
           : career.outcome === 'missed-recruiting'
             ? 'Top 25 D1 Offer'
             : career.outcome === 'ncaa-finalist'
-              ? 'NCAA Top-4 & Olympic Trials Berth'
+              ? 'NCAA Top-6 & Olympic Trials Berth'
               : career.outcome === 'trials-finalist' || career.outcome === 'trials-miss'
                 ? career.nationalBranch === 'taiwan'
                   ? 'Team Taiwan Olympic Standard'
@@ -1047,7 +1047,7 @@ export function App() {
           </div>
 
           {/* V7: Opponent / Mode Pill Row (Parker | PB Ghost | Beat Ryan | Uncle Tim) */}
-          <div className="max-w-4xl mx-auto mt-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <div className="max-w-4xl mx-auto mt-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
             {PRACTICE_MODES.map((m) => {
               const active = m.id === practiceMode;
               return (
@@ -1076,7 +1076,7 @@ export function App() {
             })}
           </div>
 
-          <div className="max-w-4xl mx-auto mt-1.5 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <div className="max-w-4xl mx-auto mt-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
             {PRACTICE_EVENTS.map((ev) => {
               const active = ev.id === practiceEvent;
               return (
@@ -1296,35 +1296,32 @@ export function App() {
         </div>
       </header>
 
-      {/* V7: Achievement Trophy Unlock Toast (Hub/Non-racing only, never covers PoolCanvas!) */}
-      {achievementToast && !isInActiveRace && !anyOptionalModalOpen && (
-        <div
-          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-24px)] px-4 py-2 rounded-2xl border-2 border-amber-300 bg-[#05070A] shadow-[0_0_24px_rgba(250,204,21,0.45)] text-xs font-black tracking-wide text-amber-200 text-center leading-snug pointer-events-none"
-        >
-          {achievementToast}
-        </div>
-      )}
-
-      {/* Celebratory Gear Unlock Toast — Hub only, mobile-safe wrap (B09) */}
-      {canShowHubToasts && career.pendingGearToast && (
-        <div
-          className="fixed top-28 left-1/2 -translate-x-1/2 z-40 max-w-[calc(100vw-24px)] px-4 py-2 rounded-2xl border-2 border-amber-300 bg-[#05070A] shadow-2xl text-xs sm:text-sm font-black tracking-wide text-amber-200 text-center leading-snug pointer-events-none"
-        >
-          {career.pendingGearToast}
-        </div>
-      )}
-
-      {/* Celebratory Family Milestone Toast — Hub only, mobile-safe wrap (B09) */}
-      {canShowHubToasts && career.pendingFamilyToast && (
-        <div
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-40 max-w-[calc(100vw-24px)] px-4 py-2 rounded-2xl border-2 shadow-2xl text-xs sm:text-sm font-black tracking-wide text-center leading-snug pointer-events-none"
-          style={{
-            backgroundColor: theme.bgDark,
-            borderColor: theme.accent,
-            color: theme.accent,
-          }}
-        >
-          {career.pendingFamilyToast}
+      {/* Bottom-stacked celebratory toasts — never cover Meet Card header or PoolCanvas (V9.1) */}
+      {((achievementToast && !isInActiveRace && !anyOptionalModalOpen) ||
+        (canShowHubToasts && (career.pendingGearToast || career.pendingFamilyToast))) && (
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 safe-bottom w-full max-w-[calc(100vw-24px)] flex flex-col items-center gap-2 pointer-events-none">
+          {canShowHubToasts && career.pendingFamilyToast && (
+            <div
+              className="px-4 py-2 rounded-2xl border-2 shadow-2xl text-xs sm:text-sm font-black tracking-wide text-center leading-snug"
+              style={{
+                backgroundColor: theme.bgDark,
+                borderColor: theme.accent,
+                color: theme.accent,
+              }}
+            >
+              {career.pendingFamilyToast}
+            </div>
+          )}
+          {canShowHubToasts && career.pendingGearToast && (
+            <div className="px-4 py-2 rounded-2xl border-2 border-amber-300 bg-[#05070A] shadow-2xl text-xs sm:text-sm font-black tracking-wide text-amber-200 text-center leading-snug">
+              {career.pendingGearToast}
+            </div>
+          )}
+          {achievementToast && !isInActiveRace && !anyOptionalModalOpen && (
+            <div className="px-4 py-2 rounded-2xl border-2 border-amber-300 bg-[#05070A] shadow-[0_0_24px_rgba(250,204,21,0.45)] text-xs font-black tracking-wide text-amber-200 text-center leading-snug">
+              {achievementToast}
+            </div>
+          )}
         </div>
       )}
 
@@ -1458,7 +1455,11 @@ export function App() {
               className="text-[11px] font-black uppercase tracking-[0.24em]"
               style={{ color: theme.accent }}
             >
-              Brisbane 2032 • {career.nationalBranch === 'taiwan' ? 'Team Taiwan' : 'Team USA'}
+              {career.outcome === 'missed-recruiting'
+                ? 'Dunwoody High School • Act 2'
+                : career.outcome === 'ncaa-finalist'
+                  ? `${college?.name ?? 'NCAA Division I'} • Act 3`
+                  : `Brisbane 2032 • ${career.nationalBranch === 'taiwan' ? 'Team Taiwan' : 'Team USA'}`}
             </div>
             <h2 className="text-3xl font-black text-white mt-1">
               {career.outcome === 'olympic-gold'
@@ -1631,9 +1632,14 @@ export function App() {
                           : 'Olympic Trials Finalist';
               const result = await shareOrDownloadTrophyCard({
                 outcomeHeadline: headline,
-                branchLabel: `Brisbane 2032 • ${
-                  career.nationalBranch === 'taiwan' ? 'Team Taiwan' : 'Team USA'
-                }`,
+                branchLabel:
+                  career.outcome === 'missed-recruiting'
+                    ? 'Dunwoody High School • Act 2'
+                    : career.outcome === 'ncaa-finalist'
+                      ? `${college?.name ?? 'NCAA Division I'} • Act 3`
+                      : `Brisbane 2032 • ${
+                          career.nationalBranch === 'taiwan' ? 'Team Taiwan' : 'Team USA'
+                        }`,
                 isTaiwanGold:
                   career.outcome === 'olympic-gold' && career.nationalBranch === 'taiwan',
                 collegeLine: college ? `${college.name} (${ncaaLabel})` : null,
@@ -1645,6 +1651,10 @@ export function App() {
                 bestTimesScy: career.bestTimesScy,
                 bestTimesLcm: career.bestTimesLcm,
               });
+              if (result === 'cancelled') {
+                setTrophyStatus(null);
+                return;
+              }
               setTrophyStatus(
                 result === 'shared'
                   ? 'Shared! 🎄'
