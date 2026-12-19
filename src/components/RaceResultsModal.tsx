@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { buildMeetHeadline } from '../data/headlines';
 import { STROKE_PROFILES, formatSwimTime, type RaceResult } from '../engine/raceEngine';
 import type { StageTheme } from '../theme/stageTheme';
 import { ConfettiBurst } from './ConfettiBurst';
@@ -16,6 +17,8 @@ interface RaceResultsModalProps {
   isTrialsMeet?: boolean;
   /** V6: Triggers podium confetti on Olympic Finals rank 1–3 */
   isOlympicFinal?: boolean;
+  /** V8 Director's Cut: Tailors post-meet headlines for Team Taiwan */
+  isTaiwanBranch?: boolean;
   trialsTeamLabel?: string;
   primaryButtonLabel: string;
   onPrimaryAction: () => void;
@@ -33,6 +36,7 @@ export function RaceResultsModal({
   newCutLabel,
   isTrialsMeet = false,
   isOlympicFinal = false,
+  isTaiwanBranch = false,
   trialsTeamLabel = 'TEAM USA',
   primaryButtonLabel,
   onPrimaryAction,
@@ -95,6 +99,17 @@ export function RaceResultsModal({
       (isTrialsMeet && result.rank <= 2)
   );
 
+  const breakingHeadline = buildMeetHeadline({
+    meetTitle: title,
+    eventLabel,
+    result,
+    isOlympicFinal,
+    isTrialsMeet,
+    isTaiwanBranch,
+    newCutLabel,
+    prDropSec,
+  });
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 backdrop-blur-sm p-2.5 sm:p-5">
       {shouldCelebrateConfetti && (
@@ -151,6 +166,16 @@ export function RaceResultsModal({
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
+          {/* V8 Director's Cut Idea 3: Dynamic SwimSwam-style BREAKING Meet Headline */}
+          <div className="rounded-lg border border-amber-400/35 bg-gradient-to-r from-amber-500/15 via-black/45 to-amber-500/15 px-2.5 py-1.5 flex items-center gap-2">
+            <span className="shrink-0 px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[8px] font-black uppercase tracking-widest">
+              Wire
+            </span>
+            <span className="text-[10px] sm:text-[11px] font-extrabold italic text-amber-100 leading-tight truncate">
+              {breakingHeadline}
+            </span>
+          </div>
+
           {/* Celebratory Badges Row: PR Drop / New Cut / Negative Split */}
           {(prDropSec && prDropSec > 0.01) || newCutLabel || hasNegativeSplit ? (
             <div className="flex flex-wrap items-center justify-center gap-2">

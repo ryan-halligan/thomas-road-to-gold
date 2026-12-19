@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { getReadyRoomQuote } from '../data/rivalQuotes';
 import { swimAudio } from '../engine/audio';
 import {
   FIXED_DT,
@@ -306,16 +307,19 @@ function drawBroadcastSwimmer(
     ctx.fill();
   }
 
-  // Player glow halo
-  if (s.isPlayer && s.surgeGlow > 0.05) {
+  // V8 Director's Cut Idea 2: Momentum aura when player chains 2+ Gold Turns!
+  const hasWallStreakAura =
+    s.isPlayer && (s.surgeGlow > 0.05 || (s.lengthIndex >= 2 && s.underwater));
+  if (hasWallStreakAura) {
     ctx.save();
-    ctx.globalAlpha = s.surgeGlow * 0.52;
-    const g = ctx.createRadialGradient(0, 0, 4, -6, 0, 40);
-    g.addColorStop(0, accentColor);
+    ctx.globalAlpha = s.surgeGlow > 0.05 ? s.surgeGlow * 0.52 : 0.34;
+    const g = ctx.createRadialGradient(0, 0, 4, -6, 0, 42);
+    g.addColorStop(0, '#FACC15');
+    g.addColorStop(0.55, accentColor);
     g.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.ellipse(-4, 0, 40, 14, 0, 0, Math.PI * 2);
+    ctx.ellipse(-4, 0, 42, 15, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
@@ -1469,6 +1473,30 @@ export function PoolCanvas({
       : `${hud.rivalGap.name} +${hud.rivalGap.gapSec.toFixed(2)}s`
     : null;
 
+  const [commFlagsRefObj] = useState(() => ({ perfWallsCelebrated: false }));
+  const readyQuote = getReadyRoomQuote({
+    meetTitle: hud.meetTitle,
+    mainRivalName: raceStateRef.current.swimmers.find((s) => s.isMainRival)?.name ?? null,
+    playerTeam: raceStateRef.current.config.playerTeam,
+  });
+
+  // V8 Director's Cut Idea 2: Golden momentum chime on hitting 3/3 Perfect Walls!
+  useEffect(() => {
+    if (
+      hud.phase === 'racing' &&
+      hud.totalTurns >= 3 &&
+      hud.turnsGold === hud.totalTurns &&
+      !commFlagsRefObj.perfWallsCelebrated
+    ) {
+      commFlagsRefObj.perfWallsCelebrated = true;
+      swimAudio.playGoldTurn();
+      postCommentary('PERFECT WALLS! 3/3 GOLD TURNS!', hud.realElapsedSec + 50);
+    }
+    if (hud.phase === 'ready') {
+      commFlagsRefObj.perfWallsCelebrated = false;
+    }
+  }, [hud.phase, hud.turnsGold, hud.totalTurns, hud.realElapsedSec, commFlagsRefObj]);
+
   const showOpeningHint = hud.phase === 'racing' && hud.realElapsedSec < 2.6;
   const tapLabelL = strokeProf.isBreastGlide ? 'PULL' : 'LEFT';
   const tapLabelR = strokeProf.isBreastGlide ? 'KICK' : 'RIGHT';
@@ -1539,11 +1567,31 @@ export function PoolCanvas({
           </div>
 
           <div className="text-right shrink-0">
-            <div className="omega-digits text-lg sm:text-xl font-black leading-none text-white">
-              {formatOrdinal(hud.rank)}
-              <span className="text-[10px] text-white/55 font-bold">
-                /{hud.laneCount}
-              </span>
+            <div className="flex items-center justify-end gap-1.5">
+              {/* V8 Director's Cut Idea 2: Live Gold Wall-Streak Diamond Pips */}
+              {hud.totalTurns > 0 && hud.phase === 'racing' && (
+                <div
+                  className="flex items-center gap-0.5 mr-0.5"
+                  title={`Gold Turns: ${hud.turnsGold}/${hud.totalTurns}`}
+                >
+                  {Array.from({ length: hud.totalTurns }).map((_, i) => (
+                    <span
+                      key={i}
+                      className={`inline-block w-2 h-2 rotate-45 border transition-all duration-200 ${
+                        i < hud.turnsGold
+                          ? 'bg-[#FACC15] border-white shadow-[0_0_6px_rgba(250,204,21,0.9)] scale-110'
+                          : 'bg-white/10 border-white/30'
+                      }`}
+                    />
+                  ))}
+                </div>
+              )}
+              <div className="omega-digits text-lg sm:text-xl font-black leading-none text-white">
+                {formatOrdinal(hud.rank)}
+                <span className="text-[10px] text-white/55 font-bold">
+                  /{hud.laneCount}
+                </span>
+              </div>
             </div>
             {rivalDeltaText && (
               <div
@@ -1733,6 +1781,14 @@ export function PoolCanvas({
             </div>
             <div className="text-xs text-white/90 mt-1.5 max-w-sm">
               Cruise at <span className="font-black" style={{ color: theme.accent }}>3–4 taps/s</span> early, follow the white target line, then unleash <span className="font-black" style={{ color: theme.accent }}>5+ taps/s</span> on the final lap!
+            </div>
+
+            {/* V8 Director's Cut Idea 1: 1-Line Ready-Room Rival Trash Talk / Encouragement */}
+            <div className="mt-2 px-3 py-1 rounded-full bg-black/55 border border-white/20 text-[10px] sm:text-[11px] font-bold italic text-amber-200 max-w-sm leading-snug">
+              <span className="not-italic font-black uppercase text-white/75 mr-1">
+                {readyQuote.speaker}:
+              </span>
+              &ldquo;{readyQuote.quote}&rdquo;
             </div>
 
             {/* V7: 1-Tap Pre-Race Strategy Selector (defaults to Balanced) */}

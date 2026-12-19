@@ -1470,6 +1470,30 @@ export function App() {
                 ? '#1 in the Halligan Family Swimming Dynasty! From The Branches ribbons to Olympic Champion.'
                 : 'Spend your Legacy Points on Halligan Perks to chase Olympic Gold next run!'}
             </p>
+            {/* V8 Director's Cut Idea 3: 4-Act Career Journey Timeline */}
+            <div className="mt-3 pt-3 border-t border-white/15 flex items-center justify-center gap-1.5 flex-wrap text-[9px] font-black uppercase tracking-wider">
+              {[
+                { label: 'DYNA', done: true },
+                { label: 'DHS', done: career.act >= 2 },
+                { label: college ? college.shortName.slice(0, 7).toUpperCase() : 'NCAA', done: career.act >= 3 },
+                { label: '2032', done: career.meetHistory.some((h) => h.meetId === 'olympic-final') },
+              ].map((step, i, arr) => (
+                <span key={step.label} className="flex items-center gap-1.5">
+                  <span
+                    className={`px-2 py-0.5 rounded-full border ${
+                      step.done
+                        ? 'bg-amber-400/25 border-amber-300 text-amber-200'
+                        : 'bg-black/35 border-white/15 text-white/40'
+                    }`}
+                  >
+                    {step.done ? '✓ ' : ''}
+                    {step.label}
+                  </span>
+                  {i < arr.length - 1 && <span className="text-white/30">→</span>}
+                </span>
+              ))}
+            </div>
+
             {college && (() => {
               const ncaaEntry = career.meetHistory.find((h) => h.meetId === 'ncaa-d1');
               const ncaaLabel = ncaaEntry
@@ -1754,6 +1778,7 @@ export function App() {
           newCutLabel={career.lastMeetResult.newCutLabel}
           isTrialsMeet={career.lastMeetResult.meet.order === 12}
           isOlympicFinal={career.lastMeetResult.meet.order === 13}
+          isTaiwanBranch={career.nationalBranch === 'taiwan'}
           trialsTeamLabel={career.nationalBranch === 'taiwan' ? 'TEAM TAIWAN' : 'TEAM USA'}
           secondaryButtonLabel={
             career.lastMeetResult.meet.order === 12 && !career.lastMeetResult.qualified
