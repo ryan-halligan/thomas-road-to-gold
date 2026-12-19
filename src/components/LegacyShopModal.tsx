@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { HALLIGAN_ACHIEVEMENTS } from '../data/achievements';
 import { PLAYABLE_EVENTS, type PlayableEventId } from '../engine/balance';
 import { formatSwimTime } from '../engine/raceEngine';
 import { swimAudio } from '../engine/audio';
@@ -23,6 +24,8 @@ export function LegacyShopModal({
   onClose,
 }: LegacyShopModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const [tab, setTab] = useState<'perks' | 'trophies'>('perks');
+  const unlockedAchs = Array.isArray(meta.unlockedAchievements) ? meta.unlockedAchievements : [];
 
   useEffect(() => {
     dialogRef.current?.focus();
@@ -106,6 +109,73 @@ export function LegacyShopModal({
             ))}
           </div>
 
+          {/* V7: Crisp Perks | 🏆 Trophies (X/12) Tab Switcher */}
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-black/45 border border-white/15">
+            <button
+              type="button"
+              onClick={() => setTab('perks')}
+              className="touch-btn min-h-[40px] rounded-lg text-xs font-black uppercase tracking-wider cursor-pointer transition-colors"
+              style={
+                tab === 'perks'
+                  ? { backgroundColor: theme.accent, color: theme.accentText }
+                  : { color: 'rgba(255,255,255,0.75)' }
+              }
+            >
+              ⚡ Perks ({meta.unlockedPerks.length}/{LEGACY_PERKS.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('trophies')}
+              className="touch-btn min-h-[40px] rounded-lg text-xs font-black uppercase tracking-wider cursor-pointer transition-colors"
+              style={
+                tab === 'trophies'
+                  ? { backgroundColor: theme.accent, color: theme.accentText }
+                  : { color: 'rgba(255,255,255,0.75)' }
+              }
+            >
+              🏆 Trophies ({unlockedAchs.length}/{HALLIGAN_ACHIEVEMENTS.length})
+            </button>
+          </div>
+
+          {tab === 'trophies' ? (
+            <div className="space-y-2">
+              {HALLIGAN_ACHIEVEMENTS.map((ach) => {
+                const earned = unlockedAchs.includes(ach.id);
+                return (
+                  <div
+                    key={ach.id}
+                    className={`rounded-xl border p-2.5 sm:p-3 flex items-center gap-3 ${
+                      earned
+                        ? 'border-amber-300/70 bg-amber-500/15'
+                        : 'border-white/12 bg-black/30 opacity-65'
+                    }`}
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-black/40 border border-white/15 flex items-center justify-center text-xl shrink-0">
+                      {earned ? ach.icon : '🔒'}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-black text-sm text-white leading-tight">
+                        {ach.title}
+                      </div>
+                      <p className="text-[11px] text-white/75 mt-0.5 leading-snug">
+                        {ach.description}
+                      </p>
+                    </div>
+                    <span
+                      className={`shrink-0 px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
+                        earned
+                          ? 'bg-emerald-500/25 border border-emerald-400/50 text-emerald-300'
+                          : 'bg-white/10 text-white/55'
+                      }`}
+                    >
+                      {earned ? 'Earned' : 'Locked'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <>
           {/* Perks List */}
           <div className="space-y-2">
             <div className="text-[10px] font-black uppercase tracking-wider text-white/65">
@@ -204,6 +274,8 @@ export function LegacyShopModal({
                 ))}
               </div>
             </div>
+          )}
+            </>
           )}
         </div>
 

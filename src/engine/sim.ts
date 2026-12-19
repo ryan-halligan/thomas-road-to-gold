@@ -690,6 +690,28 @@ export function buildRaceConfigForMeet(career: CareerState): RaceConfig {
     career.unlockedGear ?? ['dynamo-brief']
   );
 
+  // V7: NBC Broadcast Virtual Record/Pace Line target per meet
+  const ladder = EVENT_CUT_LADDERS[activeEventId];
+  const cutTimeForCourse = (id: string): number => {
+    const c = ladder.find((x) => x.id === id) ?? ladder[0];
+    return Number((meet.course === 'LCM' ? c.scySec * ev.lcmFactor : c.scySec).toFixed(2));
+  };
+  const recordLine =
+    meet.order <= 2
+      ? { label: 'AAAA', targetTimeSec: cutTimeForCourse('aaaa') }
+      : meet.order === 3
+        ? { label: 'FUTURES', targetTimeSec: cutTimeForCourse('futures') }
+        : meet.order <= 7
+          ? { label: 'WINTER JR', targetTimeSec: cutTimeForCourse('winter-jr') }
+          : meet.order <= 11
+            ? { label: 'NCAA A', targetTimeSec: cutTimeForCourse('ncaa-a') }
+            : meet.order === 12
+              ? { label: 'TRIALS', targetTimeSec: cutTimeForCourse('trials') }
+              : {
+                  label: 'WR',
+                  targetTimeSec: Number((leaderTargetSec - 0.55).toFixed(2)),
+                };
+
   return {
     id: `${meet.id}-${activeEventId}-${career.olympicEventIndex}`,
     title: meet.name,
@@ -719,6 +741,7 @@ export function buildRaceConfigForMeet(career: CareerState): RaceConfig {
     hasMirroredGoggles: gearFx.hasMirroredGoggles,
     suitVisualTier: gearFx.suitVisualTier,
     isOlympicArena: meet.order === 13,
+    recordLine,
     rivals: buildRivalsForMeet(meet, activeEventId, leaderTargetSec, college),
     seed: career.createdAt + career.meetOrder * 997 + career.olympicEventIndex * 131,
   };

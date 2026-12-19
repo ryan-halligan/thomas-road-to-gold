@@ -112,6 +112,8 @@ export const STROKE_PROFILES: Record<StrokeId, StrokePhysicsProfile> = {
   },
 };
 
+export type RaceStrategy = 'front-run' | 'balanced' | 'negative-split';
+
 export interface RivalConfig {
   id: string;
   name: string;
@@ -123,6 +125,8 @@ export interface RivalConfig {
   pacing: 'frontHalf' | 'even' | 'negative';
   laneNumber: number; // 1-based
   isMainRival?: boolean;
+  /** V7: Renders as a translucent golden PB Ghost swimmer */
+  isGhost?: boolean;
 }
 
 export interface RaceConfig {
@@ -158,6 +162,11 @@ export interface RaceConfig {
   suitVisualTier?: 'standard' | 'mirrored' | 'fastskin' | 'carbon' | 'gold';
   /** V6: Triggers deeper Olympic arena horn + golden stadium spotlight water reflections */
   isOlympicArena?: boolean;
+  /** V7: NBC Broadcast Virtual Record/Pace Line gliding across the water */
+  recordLine?: {
+    label: string;
+    targetTimeSec: number;
+  };
   rivals: RivalConfig[];
   seed?: number;
 }
@@ -200,6 +209,7 @@ export interface SwimmerState {
   team: string;
   isPlayer: boolean;
   isMainRival: boolean;
+  isGhost?: boolean;
   laneIndex: number;
   laneNumber: number;
   capColor: string;
@@ -276,6 +286,7 @@ export interface RaceResult {
 export interface RaceState {
   config: RaceConfig;
   phase: RacePhase;
+  strategy: RaceStrategy;
   realElapsedSec: number;
   officialClockSec: number;
   setCountdownSec: number;
@@ -538,6 +549,7 @@ export function createRaceState(config: RaceConfig): RaceState {
         team: rival.team,
         isPlayer: false,
         isMainRival: Boolean(rival.isMainRival),
+        isGhost: Boolean(rival.isGhost),
         laneIndex: i,
         laneNumber,
         capColor: rival.capColor,
@@ -576,6 +588,7 @@ export function createRaceState(config: RaceConfig): RaceState {
   return {
     config,
     phase: 'ready',
+    strategy: 'balanced',
     realElapsedSec: 0,
     officialClockSec: 0,
     setCountdownSec: 1.2,
@@ -699,6 +712,12 @@ function spawnSplashBurst(
   if (state.particles.length > 260) {
     state.particles.splice(0, state.particles.length - 260);
   }
+}
+
+/** V7: Select 1-tap pre-race strategy before launching off the wall/blocks */
+export function setRaceStrategy(state: RaceState, strategy: RaceStrategy): void {
+  if (state.phase !== 'ready') return;
+  state.strategy = strategy;
 }
 
 /** Single source of truth for the exact Gold Flip-Turn window */
@@ -829,13 +848,15 @@ function applyStartDive(state: RaceState, player: SwimmerState, reactionSec: num
   const uwBonus = 1.0 + (state.config.stats.underwaters - 72) * 0.0025;
   const perkTurnMult = state.config.goldTurnBoostMult ?? 1.0;
   const gearStartMult = state.config.startBoostMult ?? 1.0;
+  const frontRunLaunch = state.strategy === 'front-run' ? 1.04 : 1.0;
   player.underwater = true;
   player.underwaterTimer = 1.38;
   player.diveProgress = 0.05;
 
   if (reactionSec <= 0.22) {
-    player.underwaterBoost = 1.04 * uwBonus * gearStartMult * (1 + (perkTurnMult - 1) * 0.6);
-    player.speed = player.baseSpeed * 1.06 * gearStartMult;
+    player.underwaterBoost =
+      1.04 * uwBonus * gearStartMult * frontRunLaunch * (1 + (perkTurnMult - 1) * 0.6);
+    player.speed = player.baseSpeed * 1.06 * gearStartMult * frontRunLaunch;
     player.surgeGlow = 1;
     state.shake = Math.max(state.shake, 0.3);
     state.tracker.executionDeltaOfficialSec -= 0.36;
@@ -1027,6 +1048,30 @@ export function triggerStrokeInput(state: RaceState, side: 'L' | 'R'): void {
 
   // Freestyle gets a slightly higher sprint ceiling than other strokes
   const strokeTopCap = state.currentStroke === 'freestyle' ? 1.035 : 1.015;
+  // V7: Pre-race Strategy modifiers (Front-Run / Balanced / Negative Split)
+  const overallFrac = player.progress / state.config.visualLengths;
+  const isFrontHalf = overallFrac < 0.5;
+  const isFinalLength = player.lengthIndex >= state.config.visualLengths - 1;
+  const strategySpeedMult =
+    state.strategy === 'front-run'
+      ? isFrontHalf
+        ? 1.04
+        : 0.99
+      : state.strategy === 'negative-split'
+        ? isFinalLength
+          ? 1.05
+          : 1.0
+        : 1.0;
+  const strategyStaminaMult =
+    state.strategy === 'front-run'
+      ? isFrontHalf
+        ? 1.08
+        : 1.28
+      : state.strategy === 'negative-split'
+        ? isFrontHalf
+          ? 0.88
+          : 0.96
+        : 1.0;
 
   const impulse =
     player.baseSpeed *
@@ -1037,10 +1082,16 @@ export function triggerStrokeInput(state: RaceState, side: 'L' | 'R'): void {
     breastPairBoost *
     taperSpeedMult *
     heavyPenaltyMult *
-    lowStaminaCap;
+    lowStaminaCap *
+    strategySpeedMult;
 
   const maxSurfaceSpeed =
-    player.baseSpeed * strokeTopCap * taperSpeedMult * heavyPenaltyMult * lowStaminaCap;
+    player.baseSpeed *
+    strokeTopCap *
+    taperSpeedMult *
+    heavyPenaltyMult *
+    lowStaminaCap *
+    strategySpeedMult;
 
   const stumbleDamp = state.stumbleTimer > 0 ? 0.65 : 1.0;
   player.speed = Math.min(maxSurfaceSpeed, player.speed + impulse * stumbleDamp);
@@ -1057,7 +1108,12 @@ export function triggerStrokeInput(state: RaceState, side: 'L' | 'R'): void {
   player.stamina = Math.max(
     0,
     player.stamina -
-      prof.staminaCost * sprintBurn * staminaDrainMult * enduranceSave * (isSprint100 ? 0.72 : 1.0)
+      prof.staminaCost *
+        sprintBurn *
+        staminaDrainMult *
+        enduranceSave *
+        strategyStaminaMult *
+        (isSprint100 ? 0.72 : 1.0)
   );
   if (wasAboveLactic && player.stamina < 20) {
     spawnPopup(state, 'LACTIC ACID!', '#EF4444', getPlayerVisualX(player), player.laneIndex, 'EASE OFF!');

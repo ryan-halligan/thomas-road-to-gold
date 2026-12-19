@@ -8,11 +8,13 @@ import {
   getLivePlayerRank,
   getPlayerSwimmer,
   getStrokeForLength,
+  setRaceStrategy,
   stepRace,
   triggerActionButton,
   triggerStrokeInput,
   type RaceSoundEvent,
   type RaceState,
+  type RaceStrategy,
   type StrokeId,
   type SwimmerState,
 } from '../engine/raceEngine';
@@ -41,6 +43,9 @@ interface HudSnapshot {
   rank: number;
   laneCount: number;
   playerLaneNumber: number;
+  strategy: RaceStrategy;
+  aheadOfPace: boolean;
+  recordLineLabel: string | null;
   stamina: number;
   startingStamina: number;
   combo: number;
@@ -96,6 +101,9 @@ function buildHudSnapshot(s: RaceState): HudSnapshot {
     subtitleParts.length > 1
       ? subtitleParts[subtitleParts.length - 1]
       : s.config.subtitle;
+  const rec = s.config.recordLine;
+  const recProgress = rec ? (s.officialClockSec / Math.max(1, rec.targetTimeSec)) * s.config.visualLengths : 0;
+  const aheadOfPace = Boolean(rec && s.phase === 'racing' && player.progress > recProgress + 0.01);
   return {
     phase: s.phase,
     officialClockSec: s.officialClockSec,
@@ -110,6 +118,9 @@ function buildHudSnapshot(s: RaceState): HudSnapshot {
     rank: getLivePlayerRank(s),
     laneCount: s.config.laneCount,
     playerLaneNumber: s.config.playerLaneNumber,
+    strategy: s.strategy ?? 'balanced',
+    aheadOfPace,
+    recordLineLabel: rec?.label ?? null,
     stamina: player.stamina,
     startingStamina: Math.max(35, Math.min(100, s.config.startingStamina ?? 100)),
     combo: s.tracker.combo,
@@ -248,6 +259,10 @@ function drawBroadcastSwimmer(
   suitVisualTier: 'standard' | 'mirrored' | 'fastskin' | 'carbon' | 'gold' = 'standard'
 ) {
   ctx.save();
+  if (s.isGhost) {
+    // V7: Translucent golden PB Ghost swimmer styling
+    ctx.globalAlpha = 0.52;
+  }
   ctx.translate(pt.x, pt.y);
 
   const depthScale = pt.scale * 0.92;
@@ -567,9 +582,35 @@ export function PoolCanvas({
   );
   const [activePress, setActivePress] = useState<'L' | 'R' | 'ACTION' | null>(null);
   const [tapRipple, setTapRipple] = useState<{ side: 'L' | 'R' | 'ACTION'; id: number } | null>(null);
+  const [commentary, setCommentary] = useState<{ id: number; text: string } | null>(null);
   const rippleIdRef = useRef(0);
   const cadenceChimeTimerRef = useRef(0);
   const cadenceChimeStepRef = useRef(0);
+  const commCooldownRef = useRef(0);
+  const commFlagsRef = useRef<{ dive: boolean; lastGoldCount: number; surged: boolean; photo: boolean }>({
+    dive: false,
+    lastGoldCount: 0,
+    surged: false,
+    photo: false,
+  });
+
+  const postCommentary = (text: string, nowSec: number) => {
+    if (nowSec - commCooldownRef.current < 1.9) return;
+    commCooldownRef.current = nowSec;
+    setCommentary({ id: Date.now() + Math.random(), text });
+  };
+
+  useEffect(() => {
+    if (!commentary) return;
+    const t = setTimeout(() => setCommentary(null), 1850);
+    return () => clearTimeout(t);
+  }, [commentary]);
+
+  useEffect(() => {
+    commFlagsRef.current = { dive: false, lastGoldCount: 0, surged: false, photo: false };
+    commCooldownRef.current = -10;
+    setCommentary(null);
+  }, [raceVersion]);
 
   const fireTapRipple = (side: 'L' | 'R' | 'ACTION') => {
     rippleIdRef.current += 1;
@@ -917,6 +958,53 @@ export function PoolCanvas({
         ctx.fillText('15m', topM.x, topM.y + 10);
       }
 
+      // V7: NBC Broadcast Virtual Record/Pace Line gliding across the water in real time!
+      const recLine = state.config.recordLine;
+      if (recLine && (state.phase === 'racing' || state.phase === 'finished')) {
+        const recTotalProg =
+          (state.officialClockSec / Math.max(1, recLine.targetTimeSec)) * state.config.visualLengths;
+        if (recTotalProg <= state.config.visualLengths + 0.08) {
+          const recLenIdx = Math.min(
+            state.config.visualLengths - 1,
+            Math.floor(Math.max(0, recTotalProg))
+          );
+          const recLenProg = Math.min(1, Math.max(0, recTotalProg - recLenIdx));
+          const recDir = recLenIdx % 2 === 0 ? 1 : -1;
+          const recVisX = recDir === 1 ? recLenProg : 1 - recLenProg;
+          const recX = 0.03 + recVisX * 0.94;
+          const topR = project(0, recX);
+          const botR = project(laneCount, recX);
+          const activePl = getPlayerSwimmer(state);
+          const isAhead = Boolean(activePl && activePl.progress > recTotalProg + 0.01);
+          const lineColor = isAhead ? '#34D399' : '#FACC15';
+
+          ctx.save();
+          ctx.shadowColor = lineColor;
+          ctx.shadowBlur = isAhead ? 10 : 6;
+          ctx.strokeStyle = lineColor;
+          ctx.lineWidth = isAhead ? 3.2 : 2.6;
+          ctx.beginPath();
+          ctx.moveTo(topR.x, topR.y);
+          ctx.lineTo(botR.x, botR.y);
+          ctx.stroke();
+          ctx.shadowBlur = 0;
+
+          // Tiny crisp floating tag on the top lane rope
+          const tagLabel = isAhead ? `${recLine.label} ▲` : recLine.label;
+          ctx.font = '900 9px ui-monospace, monospace';
+          const tw = ctx.measureText(tagLabel).width + 10;
+          ctx.fillStyle = lineColor;
+          ctx.beginPath();
+          ctx.roundRect(topR.x - tw / 2, topR.y + 3, tw, 14, 4);
+          ctx.fill();
+          ctx.fillStyle = '#051610';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(tagLabel, topR.x, topR.y + 10);
+          ctx.restore();
+        }
+      }
+
       // Recessed inner far wall shadow
       ctx.fillStyle = 'rgba(4, 18, 36, 0.42)';
       ctx.fillRect(flFar.x, flFar.y, frFar.x - flFar.x, 6);
@@ -1012,7 +1100,7 @@ export function PoolCanvas({
             stroke,
             animTime,
             activeTheme.accent,
-            swimmer.isPlayer ? rankLabel : null,
+            swimmer.isPlayer ? rankLabel : swimmer.isGhost ? 'GHOST' : null,
             Boolean(state.config.hasMirroredGoggles),
             state.config.suitVisualTier ?? 'standard'
           );
@@ -1201,8 +1289,30 @@ export function PoolCanvas({
           state.soundQueue,
           Boolean(state.config.isOlympicArena || state.config.title.includes('Brisbane 2032'))
         );
-        // V6: Subtle pitch-rising cadence chime when holding optimal final-50 sprint!
         const activePlayer = getPlayerSwimmer(state);
+        // V7: Dynamic Live Broadcast Commentary Callouts (punchy, rate-limited)
+        if (state.phase === 'racing' && activePlayer) {
+          const cf = commFlagsRef.current;
+          if (!cf.dive && activePlayer.reactionTimeSec !== null && activePlayer.reactionTimeSec <= 0.22 && activePlayer.underwater) {
+            cf.dive = true;
+            postCommentary('Rocket underwater off the wall!', animTime);
+          } else if (state.tracker.turnsGold > cf.lastGoldCount) {
+            cf.lastGoldCount = state.tracker.turnsGold;
+            postCommentary('TEXTBOOK TURN! Stole half a body length!', animTime);
+          } else if (state.photoFinishActive && !cf.photo) {
+            cf.photo = true;
+            postCommentary('TOUCH FOR THE WALL — PHOTO FINISH!', animTime);
+          } else if (
+            !cf.surged &&
+            activePlayer.lengthIndex >= state.config.visualLengths - 1 &&
+            getLivePlayerRank(state) === 1 &&
+            state.currentTapRate >= 4.2
+          ) {
+            cf.surged = true;
+            postCommentary('HALLIGAN IS CHARGING — TAKING THE LEAD!', animTime);
+          }
+        }
+        // V6: Subtle pitch-rising cadence chime when holding optimal final-50 sprint!
         if (
           state.phase === 'racing' &&
           activePlayer &&
@@ -1526,6 +1636,23 @@ export function PoolCanvas({
           </div>
         )}
 
+        {/* V7: Dynamic Live Broadcast Commentary Callout Pill (auto-fades ~1.8s, never covers swimmers) */}
+        {commentary && hud.phase === 'racing' && (
+          <div
+            key={commentary.id}
+            className="animate-stat-pop pointer-events-none absolute bottom-10 left-1/2 z-20 max-w-[calc(100%-24px)] px-3 py-1 rounded-full bg-black/86 border border-amber-300/80 text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-amber-200 shadow-2xl whitespace-nowrap truncate"
+          >
+            🎙 {commentary.text}
+          </div>
+        )}
+
+        {/* V7: Ahead-of-Pace tiny emerald pill when ahead of the virtual record line */}
+        {hud.phase === 'racing' && hud.aheadOfPace && hud.recordLineLabel && !hud.isIM && (
+          <div className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-400/75 text-[9px] font-black uppercase tracking-wider text-emerald-200 pointer-events-none whitespace-nowrap">
+            AHEAD OF {hud.recordLineLabel}!
+          </div>
+        )}
+
         {/* Zero-friction 1-line start hint (first 2.5 seconds of race) */}
         {showOpeningHint && (
           <div
@@ -1550,13 +1677,49 @@ export function PoolCanvas({
             <div className="text-xs text-white/90 mt-1.5 max-w-sm">
               Cruise at <span className="font-black" style={{ color: theme.accent }}>3–4 taps/s</span> early, follow the white target line, then unleash <span className="font-black" style={{ color: theme.accent }}>5+ taps/s</span> on the final lap!
             </div>
+
+            {/* V7: 1-Tap Pre-Race Strategy Selector (defaults to Balanced) */}
+            <div className="mt-3 flex items-center justify-center gap-1.5 flex-wrap">
+              {(
+                [
+                  ['front-run', '🔥 Front-Run', '+4% Early'],
+                  ['balanced', '⚖️ Balanced', 'Even Split'],
+                  ['negative-split', '🦈 Negative', '+5% Kick'],
+                ] as [RaceStrategy, string, string][]
+              ).map(([strat, label, tip]) => {
+                const active = hud.strategy === strat;
+                return (
+                  <button
+                    key={strat}
+                    type="button"
+                    onClick={() => {
+                      swimAudio.unlock();
+                      swimAudio.playClick();
+                      setRaceStrategy(raceStateRef.current, strat);
+                      setHud(buildHudSnapshot(raceStateRef.current));
+                    }}
+                    className={`touch-btn px-2.5 py-1.5 rounded-xl border text-[10px] font-black uppercase tracking-wide cursor-pointer transition-all ${
+                      active
+                        ? 'bg-amber-300 text-slate-950 border-white shadow-md'
+                        : 'bg-black/45 text-white/85 border-white/25 hover:bg-black/65'
+                    }`}
+                  >
+                    <span>{label}</span>
+                    <span className={`block text-[8px] font-bold ${active ? 'text-slate-900/80' : 'text-white/55'}`}>
+                      {tip}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
             <button
               type="button"
               onClick={() => {
                 swimAudio.unlock();
                 triggerActionButton(raceStateRef.current);
               }}
-              className="touch-btn mt-4 px-7 py-3 rounded-full font-black text-base tracking-wide cursor-pointer transition-transform active:scale-95 shadow-xl"
+              className="touch-btn mt-3 px-7 py-3 rounded-full font-black text-base tracking-wide cursor-pointer transition-transform active:scale-95 shadow-xl"
               style={{
                 backgroundColor: theme.accent,
                 color: theme.accentText,

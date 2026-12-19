@@ -15,7 +15,8 @@ import { RaceResultsModal } from './components/RaceResultsModal';
 import { RecruitingPortal } from './components/RecruitingPortal';
 import { RelayModal, type RelayOutcome } from './components/RelayModal';
 import { StageTransitionModal } from './components/StageTransitionModal';
-import { getCollegeById } from './data/colleges';
+import { getAchievementById } from './data/achievements';
+import { TOP_25_COLLEGES, getCollegeById, isCollegeOffered } from './data/colleges';
 import { getCurrentFamilyRank } from './data/familyLegacy';
 import type { GearId } from './data/gear';
 import { swimAudio } from './engine/audio';
@@ -65,6 +66,7 @@ import {
   loadMetaProgress,
   markIntroSeen,
   recordCompletedRun,
+  unlockAchievements,
   unlockLegacyPerk,
   type LegacyPerkId,
   type MetaProgress,
@@ -73,6 +75,15 @@ import { DYNAMO_THEME, useStageTheme } from './theme/stageTheme';
 import { shareOrDownloadTrophyCard } from './utils/trophyCard';
 
 type AppMode = 'title' | 'career' | 'practice';
+
+type PracticeMode = 'parker' | 'pb-ghost' | 'ryan' | 'uncle-tim';
+
+const PRACTICE_MODES: { id: PracticeMode; label: string }[] = [
+  { id: 'parker', label: 'Parker W.' },
+  { id: 'pb-ghost', label: '👻 PB Ghost' },
+  { id: 'ryan', label: '🥊 Beat Ryan' },
+  { id: 'uncle-tim', label: '🦋 Uncle Tim' },
+];
 
 const PRACTICE_EVENTS: {
   id: EventStrokeProfile | '100-bk';
@@ -108,6 +119,7 @@ export function App() {
   const [walkoutRelayDone, setWalkoutRelayDone] = useState(false);
   const [delayedEventVisible, setDelayedEventVisible] = useState(false);
   const [eventPopBanner, setEventPopBanner] = useState<{ id: number; text: string } | null>(null);
+  const [achievementToast, setAchievementToast] = useState<string | null>(null);
   const [runPointsAwarded, setRunPointsAwarded] = useState<number | null>(null);
   const [trophyStatus, setTrophyStatus] = useState<string | null>(null);
   const recordedRunIdRef = useRef<number | null>(null);
@@ -116,6 +128,7 @@ export function App() {
 
   // Practice Pool state
   const [practiceEvent, setPracticeEvent] = useState<EventStrokeProfile | '100-bk'>('backstroke');
+  const [practiceMode, setPracticeMode] = useState<PracticeMode>('parker');
   const [practiceResult, setPracticeResult] = useState<RaceResult | null>(null);
   const [raceVersion, setRaceVersion] = useState(0);
 
@@ -365,16 +378,171 @@ export function App() {
     setMode('career');
   }, [career]);
 
-  const startPracticeRace = useCallback((evId: EventStrokeProfile | '100-bk') => {
-    swimAudio.unlock();
-    setPracticeEvent(evId);
-    setPracticeResult(null);
-    const cfg = createQuickEventVariant(evId);
-    cfg.seed = 20261218 + Math.floor(Date.now() % 10000);
-    raceStateRef.current = createRaceState(cfg);
-    setRaceVersion((v) => v + 1);
-    setMode('practice');
-  }, []);
+  // V7: Track & celebrate all 12 personal Halligan Dynasty achievements automatically
+  useEffect(() => {
+    if (!career) return;
+    const earned: string[] = [];
+    const pts = Math.max(computePowerPoints(career), career.bestFamilyPowerPts ?? 0);
+    const offeredCount = TOP_25_COLLEGES.filter((c) => isCollegeOffered(c, pts, career.gpa)).length;
+
+    if (career.meetHistory.some((h) => h.meetId === 'woodie-b-malone' && h.rank === 1)) {
+      earned.push('swimmer-of-the-week');
+    }
+    if (career.dynamoRelayDone && career.log.some((l) => l.text.includes('Dynamo avenged SwimAtlanta'))) {
+      earned.push('avenged-028');
+    }
+    if ((career.bestTimesScy['200-bk'] ?? 999) <= 115.99) {
+      earned.push('aaaa-club');
+    }
+    if (career.meetHistory.some((h) => h.meetId === 'ghsa-state' && h.rank === 1)) {
+      earned.push('king-of-dekalb');
+    }
+    if (offeredCount >= 10) {
+      earned.push('blue-chip-recruit');
+    }
+    if (career.gpa >= 3.9) {
+      earned.push('academic-all-american');
+    }
+    if (career.passedFamilyIds.includes('ryan-halligan')) {
+      earned.push('beat-ryan');
+    }
+    if (career.lastMeetResult && career.lastMeetResult.meet.course && career.lastMeetResult.result) {
+      const res = career.lastMeetResult.result;
+      const is200 = PLAYABLE_EVENTS[career.lastMeetResult.eventId].distanceYards === 200;
+      const totalTurns = res.tracker.turnsGold + res.tracker.turnsGood + res.tracker.turnsMiss;
+      if (is200 && totalTurns >= 3 && res.tracker.turnsGold === totalTurns) {
+        earned.push('perfect-walls');
+      }
+      if (is200 && res.rank === 1 && res.splits.length >= 4) {
+        const frontH = Math.round((res.splits[0].splitSec + res.splits[1].splitSec) * 100);
+        const backH = Math.round((res.splits[2].splitSec + res.splits[3].splitSec) * 100);
+        if (backH < frontH) earned.push('negative-split-master');
+      }
+    }
+    if (career.outcome === 'olympic-gold' && career.nationalBranch === 'taiwan') {
+      earned.push('underdog-legend');
+    }
+    if (career.olympicMedals.filter((m) => m.medal !== null).length >= 2) {
+      earned.push('multi-event-monster');
+    }
+    if (career.outcome === 'olympic-gold') {
+      earned.push('dynasty-1');
+    }
+
+    if (earned.length === 0) return;
+    setMeta((prev) => {
+      const { meta: nextMeta, newlyUnlocked } = unlockAchievements(prev, earned);
+      if (newlyUnlocked.length > 0) {
+        const def = getAchievementById(newlyUnlocked[0]);
+        if (def) {
+          setAchievementToast(`${def.icon} TROPHY UNLOCKED: ${def.title.toUpperCase()}!`);
+        }
+      }
+      return nextMeta;
+    });
+  }, [career]);
+
+  useEffect(() => {
+    if (!achievementToast) return;
+    const t = setTimeout(() => setAchievementToast(null), 3800);
+    return () => clearTimeout(t);
+  }, [achievementToast]);
+
+  const startPracticeRace = useCallback(
+    (evId: EventStrokeProfile | '100-bk', pMode: PracticeMode = practiceMode) => {
+      swimAudio.unlock();
+      const resolvedEvent: EventStrokeProfile | '100-bk' =
+        pMode === 'uncle-tim' ? 'butterfly' : evId;
+      setPracticeEvent(resolvedEvent);
+      setPracticeMode(pMode);
+      setPracticeResult(null);
+
+      const cfg = createQuickEventVariant(resolvedEvent);
+      cfg.seed = 20261218 + Math.floor(Date.now() % 10000);
+
+      const evIdMap: Record<EventStrokeProfile | '100-bk', PlayableEventId> = {
+        backstroke: '200-bk',
+        '100-bk': '100-bk',
+        freestyle: '200-fr',
+        butterfly: '200-fl',
+        im: '200-im',
+      };
+      const prEvId = evIdMap[resolvedEvent];
+
+      if (pMode === 'pb-ghost') {
+        const savedPr =
+          meta.allTimePRsScy[prEvId] ??
+          career?.bestTimesScy[prEvId] ??
+          PLAYABLE_EVENTS[prEvId].baselineScySec;
+        cfg.title = 'Race Your PB Ghost';
+        cfg.recordLine = { label: 'PB', targetTimeSec: savedPr };
+        cfg.rivals = [
+          {
+            id: 'pb-ghost',
+            name: 'Your PB Ghost',
+            shortName: 'PB Ghost',
+            team: 'PB',
+            capColor: '#FACC15',
+            suitColor: '#FDE047',
+            targetTimeSec: savedPr,
+            pacing: 'even',
+            laneNumber: 3,
+            isMainRival: true,
+            isGhost: true,
+          },
+          ...cfg.rivals.filter((r) => r.laneNumber !== 3).map((r) => ({ ...r, isMainRival: false })),
+        ];
+      } else if (pMode === 'ryan') {
+        const ryanTarget = Number((PLAYABLE_EVENTS[prEvId].baselineScySec - 1.9).toFixed(2));
+        cfg.title = 'Halligan Duel: vs. Ryan';
+        cfg.recordLine = { label: 'RYAN', targetTimeSec: ryanTarget };
+        cfg.rivals = [
+          {
+            id: 'ryan-halligan',
+            name: 'Ryan Halligan',
+            shortName: 'Ryan H.',
+            team: 'FAM',
+            capColor: '#38BDF8',
+            suitColor: '#0F172A',
+            targetTimeSec: ryanTarget,
+            pacing: 'negative',
+            laneNumber: 3,
+            isMainRival: true,
+          },
+          ...cfg.rivals.filter((r) => r.laneNumber !== 3).map((r) => ({ ...r, isMainRival: false })),
+        ];
+      } else if (pMode === 'uncle-tim') {
+        cfg.title = "Uncle Tim's Trials 200 Fly";
+        cfg.subtitle = 'Georgia Tech • Olympic Trials Showdown';
+        cfg.isOlympicArena = true;
+        cfg.recordLine = { label: 'TRIALS', targetTimeSec: 121.4 };
+        cfg.rivals = [
+          {
+            id: 'uncle-tim',
+            name: 'Uncle Tim',
+            shortName: 'Uncle Tim',
+            team: 'GT',
+            capColor: '#B3A369',
+            suitColor: '#003057',
+            targetTimeSec: 121.4,
+            pacing: 'even',
+            laneNumber: 3,
+            isMainRival: true,
+          },
+          ...cfg.rivals.filter((r) => r.laneNumber !== 3).map((r) => ({ ...r, isMainRival: false })),
+        ];
+      } else {
+        const aaaaTarget =
+          prEvId === '200-bk' ? 115.99 : PLAYABLE_EVENTS[prEvId].baselineScySec - 2.0;
+        cfg.recordLine = { label: prEvId === '200-bk' ? 'AAAA' : 'CUT', targetTimeSec: aaaaTarget };
+      }
+
+      raceStateRef.current = createRaceState(cfg);
+      setRaceVersion((v) => v + 1);
+      setMode('practice');
+    },
+    [practiceMode, meta.allTimePRsScy, career?.bestTimesScy]
+  );
 
   const handleLaunchCareerMeet = useCallback(() => {
     // Reject launching a race while a story event card is active or pending (B05)
@@ -777,7 +945,13 @@ export function App() {
                   className="text-[10px] font-bold uppercase tracking-wider truncate opacity-90"
                   style={{ color: theme.accent }}
                 >
-                  Pure Sprinter Controls • vs Parker Wheeler
+                  {practiceMode === 'pb-ghost'
+                    ? 'Ghost Mode • Race Your Saved PB'
+                    : practiceMode === 'ryan'
+                      ? 'Family Challenge • vs. Ryan Halligan'
+                      : practiceMode === 'uncle-tim'
+                        ? 'Trials Classic • vs. Uncle Tim (GT)'
+                        : 'Pure Sprinter Controls • vs Parker Wheeler'}
                 </div>
               </div>
             </div>
@@ -804,7 +978,37 @@ export function App() {
             </div>
           </div>
 
+          {/* V7: Opponent / Mode Pill Row (Parker | PB Ghost | Beat Ryan | Uncle Tim) */}
           <div className="max-w-4xl mx-auto mt-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            {PRACTICE_MODES.map((m) => {
+              const active = m.id === practiceMode;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => startPracticeRace(practiceEvent, m.id)}
+                  className="touch-btn shrink-0 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wide cursor-pointer border"
+                  style={
+                    active
+                      ? {
+                          backgroundColor: '#FACC15',
+                          color: '#051610',
+                          borderColor: '#FFFFFF',
+                        }
+                      : {
+                          backgroundColor: 'rgba(0,0,0,0.42)',
+                          color: 'rgba(255,255,255,0.85)',
+                          borderColor: 'rgba(255,255,255,0.18)',
+                        }
+                  }
+                >
+                  {m.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="max-w-4xl mx-auto mt-1.5 flex items-center gap-1.5 overflow-x-auto pb-0.5">
             {PRACTICE_EVENTS.map((ev) => {
               const active = ev.id === practiceEvent;
               return (
@@ -994,6 +1198,15 @@ export function App() {
           </div>
         </div>
       </header>
+
+      {/* V7: Achievement Trophy Unlock Toast (Hub/Non-racing only, never covers PoolCanvas!) */}
+      {achievementToast && !isInActiveRace && !anyOptionalModalOpen && (
+        <div
+          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-24px)] px-4 py-2 rounded-2xl border-2 border-amber-300 bg-[#05070A] shadow-[0_0_24px_rgba(250,204,21,0.45)] text-xs font-black tracking-wide text-amber-200 text-center leading-snug pointer-events-none"
+        >
+          {achievementToast}
+        </div>
+      )}
 
       {/* Celebratory Gear Unlock Toast — Hub only, mobile-safe wrap (B09) */}
       {canShowHubToasts && career.pendingGearToast && (

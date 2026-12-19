@@ -213,7 +213,40 @@ export function RaceResultsModal({
             </div>
           )}
 
-          {/* Omega Lap-by-Lap 50 Splits */}
+          {/* V7: Compact Omega Lap-Split Breakdown Strip (front-half vs. back-half delta) */}
+          {result.splits.length >= 2 && (() => {
+            const mid = Math.floor(result.splits.length / 2);
+            const frontH = Math.round(
+              result.splits.slice(0, mid).reduce((a, s) => a + s.splitSec, 0) * 100
+            );
+            const backH = Math.round(
+              result.splits.slice(mid).reduce((a, s) => a + s.splitSec, 0) * 100
+            );
+            const halfDiffSec = (backH - frontH) / 100;
+            return (
+              <div className="rounded-xl border border-amber-400/30 bg-[#0A0F18] px-2.5 py-2 space-y-1">
+                <div className="flex items-center justify-between gap-2 text-[9px] font-black uppercase tracking-wider">
+                  <span className="text-amber-300/85">
+                    Lap Splits ({result.splits.length === 2 ? '2 × 50' : '4 × 50'})
+                  </span>
+                  <span
+                    className={`omega-digits ${
+                      halfDiffSec < 0 ? 'text-emerald-300' : 'text-white/65'
+                    }`}
+                  >
+                    1st {formatSwimTime(frontH / 100)} • 2nd {formatSwimTime(backH / 100)} (
+                    {halfDiffSec > 0 ? '+' : ''}
+                    {halfDiffSec.toFixed(2)}s)
+                  </span>
+                </div>
+                <div className="text-[10px] sm:text-[11px] omega-digits font-black text-white text-center truncate">
+                  {result.splits.map((sp) => `${sp.distanceLabel}: ${sp.splitSec.toFixed(2)}`).join('  |  ')}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Omega Lap-by-Lap 50 Touchpad Splits */}
           {result.splits.length > 0 && (
             <div>
               <div className="text-[10px] font-black uppercase tracking-wider text-amber-300/80 mb-1">

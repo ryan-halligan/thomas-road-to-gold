@@ -100,6 +100,8 @@ export interface MetaProgress {
   runHistory: RunHistoryRecord[];
   /** Idempotency registry preventing duplicate LP/run/medal awards on reload (B03) */
   awardedRunIds: string[];
+  /** V7: 12 Personal "Halligan Dynasty" Achievement Badges */
+  unlockedAchievements: string[];
   seenIntro: boolean;
 }
 
@@ -116,6 +118,7 @@ export function createDefaultMeta(): MetaProgress {
     highestFamilyRank: 10,
     runHistory: [],
     awardedRunIds: [],
+    unlockedAchievements: [],
     seenIntro: false,
   };
 }
@@ -137,6 +140,9 @@ export function loadMetaProgress(): MetaProgress {
       allTimePRsScy: parsed.allTimePRsScy ?? {},
       runHistory,
       awardedRunIds,
+      unlockedAchievements: Array.isArray(parsed.unlockedAchievements)
+        ? parsed.unlockedAchievements
+        : [],
     };
   } catch {
     return createDefaultMeta();
@@ -235,4 +241,24 @@ export function markIntroSeen(meta: MetaProgress): MetaProgress {
   const next: MetaProgress = { ...meta, seenIntro: true };
   saveMetaProgress(next);
   return next;
+}
+
+/** V7: Idempotently unlock one or more Halligan Dynasty achievement badges */
+export function unlockAchievements(
+  meta: MetaProgress,
+  ids: string[]
+): { meta: MetaProgress; newlyUnlocked: string[] } {
+  const existing = Array.isArray(meta.unlockedAchievements)
+    ? meta.unlockedAchievements
+    : [];
+  const newlyUnlocked = ids.filter((id, idx) => !existing.includes(id) && ids.indexOf(id) === idx);
+  if (newlyUnlocked.length === 0) {
+    return { meta, newlyUnlocked: [] };
+  }
+  const next: MetaProgress = {
+    ...meta,
+    unlockedAchievements: [...existing, ...newlyUnlocked],
+  };
+  saveMetaProgress(next);
+  return { meta: next, newlyUnlocked };
 }
