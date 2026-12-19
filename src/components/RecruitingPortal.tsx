@@ -5,6 +5,7 @@ import {
   type CollegeDef,
 } from '../data/colleges';
 import { swimAudio } from '../engine/audio';
+import { ConfettiBurst } from './ConfettiBurst';
 import { PortraitAvatar } from './PortraitAvatar';
 
 interface RecruitingPortalProps {
@@ -109,23 +110,16 @@ export function RecruitingPortal({
           background: `radial-gradient(circle at 50% 35%, ${signingCollege.theme.primary}, ${signingCollege.theme.primaryDark} 58%, ${signingCollege.theme.bgDark} 94%)`,
         }}
       >
-        {/* Confetti burst behind portrait & text */}
-        <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
-          {Array.from({ length: 40 }).map((_, i) => (
-            <span
-              key={i}
-              className="absolute top-0 w-2.5 h-4 rounded-sm animate-bounce"
-              style={{
-                left: `${(i * 2.55) % 100}%`,
-                top: `${(i * 7.3) % 88}%`,
-                backgroundColor: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
-                transform: `rotate(${(i * 37) % 360}deg)`,
-                animationDuration: `${0.7 + (i % 5) * 0.22}s`,
-                opacity: 0.78,
-              }}
-            />
-          ))}
-        </div>
+        {/* GPU-friendly confetti burst behind portrait & text (respects reduced motion) */}
+        <ConfettiBurst
+          burstKey={`nsd-${signingCollege.id}`}
+          colors={[
+            signingCollege.theme.accent,
+            signingCollege.theme.primary,
+            ...CONFETTI_COLORS,
+          ]}
+          count={48}
+        />
 
         <div className="relative z-10 flex flex-col items-center gap-4 max-w-sm w-full">
           <span

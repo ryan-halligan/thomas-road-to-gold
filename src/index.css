@@ -100,3 +100,66 @@ body,
 .animate-ken-burns {
   animation: ken-burns 8s ease-out forwards;
 }
+
+@keyframes tap-ripple {
+  0% {
+    opacity: 0.72;
+    transform: translate(-50%, -50%) scale(0.35);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(2.6);
+  }
+}
+
+.animate-tap-ripple {
+  animation: tap-ripple 0.34s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes confetti-fall {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, -16px, 0) rotate(0deg);
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--cf-drift, 24px), 108vh, 0) rotate(var(--cf-rot, 620deg));
+  }
+}
+
+.animate-confetti-fall {
+  animation: confetti-fall var(--cf-dur, 2.8s) cubic-bezier(0.22, 0.61, 0.36, 1) var(--cf-delay, 0s) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes caustic-drift {
+  0% {
+    transform: translate3d(-4%, -2%, 0) scale(1);
+    opacity: 0.24;
+  }
+  50% {
+    transform: translate3d(4%, 3%, 0) scale(1.06);
+    opacity: 0.38;
+  }
+  100% {
+    transform: translate3d(-4%, -2%, 0) scale(1);
+    opacity: 0.24;
+  }
+}
+
+.animate-caustic-drift {
+  animation: caustic-drift 9s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-confetti-fall,
+  .animate-caustic-drift,
+  .animate-tap-ripple,
+  .animate-ken-burns,
+  .animate-pulse-ring {
+    animation: none !important;
+  }
+}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { STROKE_PROFILES, formatSwimTime, type RaceResult } from '../engine/raceEngine';
 import type { StageTheme } from '../theme/stageTheme';
+import { ConfettiBurst } from './ConfettiBurst';
 
 interface RaceResultsModalProps {
   title: string;
@@ -13,6 +14,8 @@ interface RaceResultsModalProps {
   newCutLabel?: string | null;
   /** W06: Highlight 2nd-place Olympic Trials cutoff + exact qualifying margin */
   isTrialsMeet?: boolean;
+  /** V6: Triggers podium confetti on Olympic Finals rank 1–3 */
+  isOlympicFinal?: boolean;
   trialsTeamLabel?: string;
   primaryButtonLabel: string;
   onPrimaryAction: () => void;
@@ -29,6 +32,7 @@ export function RaceResultsModal({
   prDropSec,
   newCutLabel,
   isTrialsMeet = false,
+  isOlympicFinal = false,
   trialsTeamLabel = 'TEAM USA',
   primaryButtonLabel,
   onPrimaryAction,
@@ -84,8 +88,22 @@ export function RaceResultsModal({
     return { qualified: false, text: `${offSec.toFixed(2)}s OFF ${trialsTeamLabel}` };
   })();
 
+  const shouldCelebrateConfetti = Boolean(
+    (prDropSec && prDropSec > 0.01) ||
+      newCutLabel ||
+      (isOlympicFinal && result.rank <= 3) ||
+      (isTrialsMeet && result.rank <= 2)
+  );
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 backdrop-blur-sm p-2.5 sm:p-5">
+      {shouldCelebrateConfetti && (
+        <ConfettiBurst
+          burstKey={`res-${title}-${result.officialTimeSec}`}
+          colors={['#FFD700', '#FACC15', theme.accent, '#4ADE80', '#38BDF8', '#FFFFFF']}
+          count={isOlympicFinal && result.rank === 1 ? 56 : 36}
+        />
+      )}
       {/* Authentic Black & Gold Omega Aquatic Touchpad Scoreboard with fixed footer (B29) */}
       <div
         ref={dialogRef}

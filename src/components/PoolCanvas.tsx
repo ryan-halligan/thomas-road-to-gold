@@ -154,7 +154,7 @@ function formatOrdinal(n: number): string {
   return `${n}TH`;
 }
 
-function drainSoundQueue(queue: RaceSoundEvent[]): void {
+function drainSoundQueue(queue: RaceSoundEvent[], isOlympic = false): void {
   while (queue.length > 0) {
     const ev = queue.shift()!;
     switch (ev) {
@@ -162,7 +162,7 @@ function drainSoundQueue(queue: RaceSoundEvent[]): void {
         swimAudio.playSetTone();
         break;
       case 'beep':
-        swimAudio.playStartBeep();
+        swimAudio.playStartBeep(isOlympic);
         break;
       case 'splash-light':
         swimAudio.playSplash('light');
@@ -316,18 +316,63 @@ function drawBroadcastSwimmer(
     ctx.restore();
   }
 
-  // Trailing V-shaped foam wake
-  const speedRatio = Math.min(1.4, s.speed / Math.max(0.05, s.baseSpeed));
+  // V6: Richer velocity-scaled whitewater wake, foam bubbles & sleek 15m underwater dolphin-kick stream
+  const speedRatio = Math.min(1.5, s.speed / Math.max(0.05, s.baseSpeed));
   if (s.speed > 0.01) {
     ctx.save();
-    ctx.strokeStyle = s.isPlayer ? `${accentColor}99` : 'rgba(255,255,255,0.45)';
-    ctx.lineWidth = s.underwater ? 1.5 : 2.3;
-    ctx.beginPath();
-    ctx.moveTo(-18, 2);
-    ctx.lineTo(-46 - speedRatio * 20, -6);
-    ctx.moveTo(-18, 4);
-    ctx.lineTo(-46 - speedRatio * 20, 11);
-    ctx.stroke();
+    if (s.underwater) {
+      // Sleek trailing aqua/white streamline dolphin-kick bubble stream
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.55)';
+      ctx.lineWidth = 2.1;
+      ctx.beginPath();
+      ctx.moveTo(-18, -3);
+      ctx.quadraticCurveTo(-36, Math.sin(animTime * 22 + s.laneIndex) * 5, -56 - speedRatio * 18, -2);
+      ctx.moveTo(-18, 4);
+      ctx.quadraticCurveTo(-36, Math.cos(animTime * 22 + s.laneIndex) * 5, -56 - speedRatio * 18, 5);
+      ctx.stroke();
+
+      for (let b = 0; b < 7; b++) {
+        const bx = -22 - b * (7 + speedRatio * 2.5) - ((animTime * 68 + b * 11) % 14);
+        const by = Math.sin(animTime * 19 + b * 1.3 + s.laneIndex) * (3 + b * 0.65);
+        const r = Math.max(1.2, 3.6 - b * 0.32);
+        ctx.fillStyle = b % 2 === 0 ? 'rgba(224, 242, 254, 0.72)' : 'rgba(56, 189, 248, 0.52)';
+        ctx.beginPath();
+        ctx.arc(bx, by, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      // Layered whitewater foam V-wake scaling with velocity
+      const wakeLen = 46 + speedRatio * 28;
+      ctx.strokeStyle = s.isPlayer ? `${accentColor}AA` : 'rgba(255,255,255,0.52)';
+      ctx.lineWidth = 2.2 + speedRatio * 0.65;
+      ctx.beginPath();
+      ctx.moveTo(-16, 1);
+      ctx.lineTo(-wakeLen, -7 - speedRatio * 2.5);
+      ctx.moveTo(-16, 5);
+      ctx.lineTo(-wakeLen, 12 + speedRatio * 2.5);
+      ctx.stroke();
+
+      // Secondary outer ripple + churning kick whitewater trail
+      ctx.strokeStyle = 'rgba(240, 249, 255, 0.36)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-20, 0);
+      ctx.lineTo(-wakeLen * 1.18, -11 - speedRatio * 3.5);
+      ctx.moveTo(-20, 6);
+      ctx.lineTo(-wakeLen * 1.18, 16 + speedRatio * 3.5);
+      ctx.stroke();
+
+      const bubbles = Math.min(8, Math.max(3, Math.round(speedRatio * 5.5)));
+      for (let b = 0; b < bubbles; b++) {
+        const bx = -20 - b * (5.5 + speedRatio * 2.2) - ((animTime * 42 + b * 7) % 10);
+        const by = 2 + Math.sin(animTime * 16 + b * 2.1 + s.laneIndex) * (3.5 + b * 0.6);
+        const br = Math.max(1.0, 2.8 - b * 0.25) * (0.85 + speedRatio * 0.2);
+        ctx.fillStyle = `rgba(255, 255, 255, ${Math.max(0.18, 0.62 - b * 0.06)})`;
+        ctx.beginPath();
+        ctx.arc(bx, by, br, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
     ctx.restore();
   }
 
@@ -521,6 +566,15 @@ export function PoolCanvas({
     buildHudSnapshot(raceStateRef.current)
   );
   const [activePress, setActivePress] = useState<'L' | 'R' | 'ACTION' | null>(null);
+  const [tapRipple, setTapRipple] = useState<{ side: 'L' | 'R' | 'ACTION'; id: number } | null>(null);
+  const rippleIdRef = useRef(0);
+  const cadenceChimeTimerRef = useRef(0);
+  const cadenceChimeStepRef = useRef(0);
+
+  const fireTapRipple = (side: 'L' | 'R' | 'ACTION') => {
+    rippleIdRef.current += 1;
+    setTapRipple({ side, id: rippleIdRef.current });
+  };
 
   useEffect(() => {
     finishNotifiedRef.current = false;
@@ -538,14 +592,17 @@ export function PoolCanvas({
         e.preventDefault();
         triggerStrokeInput(state, 'L');
         setActivePress('L');
+        fireTapRipple('L');
       } else if (code === 'ArrowRight' || code === 'KeyD') {
         e.preventDefault();
         triggerStrokeInput(state, 'R');
         setActivePress('R');
+        fireTapRipple('R');
       } else if (code === 'Space' || code === 'Enter') {
         e.preventDefault();
         triggerActionButton(state);
         setActivePress('ACTION');
+        fireTapRipple('ACTION');
       }
     };
 
@@ -625,10 +682,11 @@ export function PoolCanvas({
       ctx.translate(-W / 2, -H / 2);
 
       if (state.shake > 0.01) {
-        const mag = state.shake * 5.2;
+        // V6: Crisp brief micro screen-shake (2–4px, <140ms)
+        const mag = Math.min(4.2, state.shake * 10.5);
         ctx.translate(
-          Math.sin(animTime * 95) * mag,
-          Math.cos(animTime * 87) * mag * 0.55
+          Math.sin(animTime * 110) * mag,
+          Math.cos(animTime * 98) * mag * 0.6
         );
       }
 
@@ -793,9 +851,9 @@ export function PoolCanvas({
         ctx.stroke();
       }
 
-      // Animated caustic shimmer ribbons across the water
-      ctx.strokeStyle = 'rgba(224, 242, 254, 0.16)';
-      ctx.lineWidth = 2;
+      // V6: Dual-layer animated caustic shimmer ribbons & drifting light dapples across the water
+      ctx.strokeStyle = 'rgba(224, 242, 254, 0.2)';
+      ctx.lineWidth = 2.1;
       for (let k = -2; k < 14; k++) {
         const xOff = ((k * 0.095 + animTime * 0.028) % 1.2) - 0.1;
         const topP = project(0, xOff);
@@ -805,6 +863,39 @@ export function PoolCanvas({
         ctx.moveTo(topP.x, topP.y);
         ctx.quadraticCurveTo(midP.x, midP.y, botP.x, botP.y);
         ctx.stroke();
+      }
+      // Second counter-drifting soft caustic wave layer
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.13)';
+      ctx.lineWidth = 1.4;
+      for (let k = 0; k < 11; k++) {
+        const xOff = ((k * 0.115 - animTime * 0.019 + 2) % 1.2) - 0.1;
+        const topP = project(0, xOff + 0.02);
+        const midP = project(laneCount * 0.5, xOff - Math.cos(animTime * 1.7 + k) * 0.02);
+        const botP = project(laneCount, xOff + 0.015);
+        ctx.beginPath();
+        ctx.moveTo(topP.x, topP.y);
+        ctx.quadraticCurveTo(midP.x, midP.y, botP.x, botP.y);
+        ctx.stroke();
+      }
+      // Golden stadium spotlight reflections on the water during Brisbane 2032 Olympic Finals!
+      const isOlympicPool = Boolean(
+        state.config.isOlympicArena || state.config.title.includes('Brisbane 2032')
+      );
+      if (isOlympicPool) {
+        ctx.save();
+        for (const sx of [0.22, 0.5, 0.78]) {
+          const spot = project(laneCount * 0.45, sx + Math.sin(animTime * 0.9 + sx * 8) * 0.02);
+          const shimmerR = 68 * spot.scale;
+          const g = ctx.createRadialGradient(spot.x, spot.y, 4, spot.x, spot.y, shimmerR);
+          g.addColorStop(0, 'rgba(253, 224, 71, 0.24)');
+          g.addColorStop(0.55, 'rgba(250, 204, 21, 0.09)');
+          g.addColorStop(1, 'rgba(250, 204, 21, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.ellipse(spot.x, spot.y, shimmerR * 1.3, shimmerR * 0.48, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
       }
 
       // 15m Underwater breakout guide lines (LCM 50m = 0.30/0.70, SCY 25yd = 0.25/0.75 — B34)
@@ -1106,7 +1197,30 @@ export function PoolCanvas({
           stepRace(state, FIXED_DT);
           accumulator -= FIXED_DT;
         }
-        drainSoundQueue(state.soundQueue);
+        drainSoundQueue(
+          state.soundQueue,
+          Boolean(state.config.isOlympicArena || state.config.title.includes('Brisbane 2032'))
+        );
+        // V6: Subtle pitch-rising cadence chime when holding optimal final-50 sprint!
+        const activePlayer = getPlayerSwimmer(state);
+        if (
+          state.phase === 'racing' &&
+          activePlayer &&
+          activePlayer.lengthIndex >= state.config.visualLengths - 1 &&
+          !activePlayer.underwater &&
+          !activePlayer.finished &&
+          state.currentTapRate >= 4.6
+        ) {
+          cadenceChimeTimerRef.current += dt;
+          if (cadenceChimeTimerRef.current >= 0.48) {
+            cadenceChimeTimerRef.current = 0;
+            swimAudio.playCadenceChime(cadenceChimeStepRef.current);
+            cadenceChimeStepRef.current += 1;
+          }
+        } else {
+          cadenceChimeTimerRef.current = 0.28;
+          if (state.currentTapRate < 4.0) cadenceChimeStepRef.current = 0;
+        }
       }
 
       renderArena(state);
@@ -1138,6 +1252,7 @@ export function PoolCanvas({
     swimAudio.unlock();
     triggerStrokeInput(raceStateRef.current, side);
     setActivePress(side);
+    fireTapRipple(side);
   };
 
   const handleActionPointer = (e: PointerEvent<HTMLButtonElement>) => {
@@ -1145,6 +1260,7 @@ export function PoolCanvas({
     swimAudio.unlock();
     triggerActionButton(raceStateRef.current);
     setActivePress('ACTION');
+    fireTapRipple('ACTION');
   };
 
   const releasePress = () => setActivePress(null);
@@ -1324,16 +1440,28 @@ export function PoolCanvas({
           aria-label="3D broadcast-perspective swimming pool race"
         />
 
-        {/* Pack 1: Underwater Cyan-Blue Vignette + Rising Bubbles while submerged! */}
+        {/* V6: Underwater Cyan-Blue Vignette + Sleek Aqua Speed-Line Streaking while submerged! */}
         {hud.phase === 'racing' && hud.underwater && (
           <div
-            className="absolute inset-0 pointer-events-none transition-opacity duration-200"
+            className="absolute inset-0 pointer-events-none transition-opacity duration-200 overflow-hidden"
             style={{
               background:
-                'radial-gradient(circle at 50% 50%, rgba(14,165,233,0.04) 38%, rgba(2,132,199,0.34) 100%)',
-              boxShadow: 'inset 0 0 38px rgba(56,189,248,0.45)',
+                'radial-gradient(circle at 50% 50%, rgba(14,165,233,0.03) 34%, rgba(2,132,199,0.38) 100%)',
+              boxShadow: 'inset 0 0 42px rgba(56,189,248,0.52)',
             }}
-          />
+          >
+            {[16, 29, 71, 84].map((topPct, idx) => (
+              <div
+                key={topPct}
+                className="absolute h-[2px] rounded-full bg-gradient-to-r from-transparent via-sky-200/65 to-transparent"
+                style={{
+                  top: `${topPct}%`,
+                  left: idx % 2 === 0 ? '4%' : '56%',
+                  width: idx % 2 === 0 ? '36%' : '38%',
+                }}
+              />
+            ))}
+          </div>
         )}
 
         {/* Pack 1: Slow-Motion Photo-Finish Banner */}
@@ -1530,7 +1658,7 @@ export function PoolCanvas({
           onPointerCancel={releasePress}
           onPointerLeave={releasePress}
           aria-label="Left Stroke"
-          className="touch-btn relative h-20 sm:h-16 rounded-2xl border-2 font-black text-xl sm:text-lg tracking-wider flex flex-col items-center justify-center transition-transform cursor-pointer"
+          className="touch-btn relative overflow-hidden h-20 sm:h-16 rounded-2xl border-2 font-black text-xl sm:text-lg tracking-wider flex flex-col items-center justify-center transition-transform cursor-pointer"
           style={
             activePress === 'L'
               ? {
@@ -1555,7 +1683,14 @@ export function PoolCanvas({
                   }
           }
         >
-          <span>{tapLabelL}</span>
+          {tapRipple?.side === 'L' && (
+            <span
+              key={tapRipple.id}
+              className="animate-tap-ripple pointer-events-none absolute left-1/2 top-1/2 w-16 h-16 rounded-full"
+              style={{ backgroundColor: `${theme.accent}77` }}
+            />
+          )}
+          <span className="relative z-10">{tapLabelL}</span>
           <span className="hidden sm:inline text-[9px] font-bold opacity-75 tracking-widest">
             ← / A
           </span>
@@ -1568,7 +1703,7 @@ export function PoolCanvas({
           onPointerCancel={releasePress}
           onPointerLeave={releasePress}
           aria-label={isStartAction ? 'Dive Start' : 'Wall Flip Turn'}
-          className="touch-btn relative min-w-[104px] sm:min-w-[132px] h-20 sm:h-16 rounded-2xl border-2 font-black text-sm sm:text-base tracking-wider flex flex-col items-center justify-center transition-transform cursor-pointer"
+          className="touch-btn relative overflow-hidden min-w-[104px] sm:min-w-[132px] h-20 sm:h-16 rounded-2xl border-2 font-black text-sm sm:text-base tracking-wider flex flex-col items-center justify-center transition-transform cursor-pointer"
           style={
             actionHot
               ? {
@@ -1604,7 +1739,13 @@ export function PoolCanvas({
               style={{ borderColor: theme.accent }}
             />
           )}
-          <span>{actionLabel}</span>
+          {tapRipple?.side === 'ACTION' && (
+            <span
+              key={tapRipple.id}
+              className="animate-tap-ripple pointer-events-none absolute left-1/2 top-1/2 w-20 h-20 rounded-full bg-white/55"
+            />
+          )}
+          <span className="relative z-10">{actionLabel}</span>
           <span className="hidden sm:inline text-[9px] font-bold opacity-75 tracking-widest">
             SPACE
           </span>
@@ -1617,7 +1758,7 @@ export function PoolCanvas({
           onPointerCancel={releasePress}
           onPointerLeave={releasePress}
           aria-label="Right Stroke"
-          className="touch-btn relative h-20 sm:h-16 rounded-2xl border-2 font-black text-xl sm:text-lg tracking-wider flex flex-col items-center justify-center transition-transform cursor-pointer"
+          className="touch-btn relative overflow-hidden h-20 sm:h-16 rounded-2xl border-2 font-black text-xl sm:text-lg tracking-wider flex flex-col items-center justify-center transition-transform cursor-pointer"
           style={
             activePress === 'R'
               ? {
@@ -1642,7 +1783,14 @@ export function PoolCanvas({
                   }
           }
         >
-          <span>{tapLabelR}</span>
+          {tapRipple?.side === 'R' && (
+            <span
+              key={tapRipple.id}
+              className="animate-tap-ripple pointer-events-none absolute left-1/2 top-1/2 w-16 h-16 rounded-full"
+              style={{ backgroundColor: `${theme.accent}77` }}
+            />
+          )}
+          <span className="relative z-10">{tapLabelR}</span>
           <span className="hidden sm:inline text-[9px] font-bold opacity-75 tracking-widest">
             → / D
           </span>

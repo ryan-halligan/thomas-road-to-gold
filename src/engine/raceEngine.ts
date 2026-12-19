@@ -156,6 +156,8 @@ export interface RaceConfig {
   startBoostMult?: number; // e.g., 1.05 for Mirrored Racing Goggles
   hasMirroredGoggles?: boolean;
   suitVisualTier?: 'standard' | 'mirrored' | 'fastskin' | 'carbon' | 'gold';
+  /** V6: Triggers deeper Olympic arena horn + golden stadium spotlight water reflections */
+  isOlympicArena?: boolean;
   rivals: RivalConfig[];
   seed?: number;
 }
@@ -835,6 +837,7 @@ function applyStartDive(state: RaceState, player: SwimmerState, reactionSec: num
     player.underwaterBoost = 1.04 * uwBonus * gearStartMult * (1 + (perkTurnMult - 1) * 0.6);
     player.speed = player.baseSpeed * 1.06 * gearStartMult;
     player.surgeGlow = 1;
+    state.shake = Math.max(state.shake, 0.3);
     state.tracker.executionDeltaOfficialSec -= 0.36;
     spawnSplashBurst(state, player, 18, 'gold');
     spawnPopup(state, 'ELECTRIC START!', player.accentColor, 0.16, player.laneIndex, `${reactionSec.toFixed(2)}s RT`);
@@ -842,12 +845,14 @@ function applyStartDive(state: RaceState, player: SwimmerState, reactionSec: num
   } else if (reactionSec <= 0.45) {
     player.underwaterBoost = 1.01 * uwBonus;
     player.speed = player.baseSpeed * 1.03;
+    state.shake = Math.max(state.shake, 0.22);
     spawnSplashBurst(state, player, 12, 'bubble');
     spawnPopup(state, 'CLEAN START', '#38BDF8', 0.15, player.laneIndex, `${reactionSec.toFixed(2)}s RT`);
     state.soundQueue.push('splash-power');
   } else {
     player.underwaterBoost = 0.89;
     player.speed = player.baseSpeed * 0.9;
+    state.shake = Math.max(state.shake, 0.18);
     state.tracker.executionDeltaOfficialSec += 0.3;
     spawnPopup(state, 'LATE START', '#F97316', 0.14, player.laneIndex, `${reactionSec.toFixed(2)}s RT`);
     state.soundQueue.push('splash-light');
@@ -1149,7 +1154,8 @@ function getAiPacingMultiplier(
 }
 
 export function stepRace(state: RaceState, dt: number): void {
-  state.shake = Math.max(0, state.shake - dt * 2.8);
+  // V6: Crisp brief micro screen-shake (<140ms)
+  state.shake = Math.max(0, state.shake - dt * 6.5);
   if (state.goBannerTimer > 0) state.goBannerTimer = Math.max(0, state.goBannerTimer - dt);
   if (state.stumbleTimer > 0) state.stumbleTimer = Math.max(0, state.stumbleTimer - dt);
   if (state.strokeSwitchTimer > 0) {
@@ -1356,6 +1362,11 @@ export function stepRace(state: RaceState, dt: number): void {
         });
 
         spawnSplashBurst(state, player, 24, 'gold');
+        if (state.photoFinishTriggered) {
+          state.shake = Math.max(state.shake, 0.36);
+        } else {
+          state.shake = Math.max(state.shake, 0.24);
+        }
         spawnPopup(state, formatSwimTime(state.officialClockSec), player.accentColor, getPlayerVisualX(player), player.laneIndex, 'FINISH!');
         state.phase = 'finished';
         finalizeRaceResults(state);

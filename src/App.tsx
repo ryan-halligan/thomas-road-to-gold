@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AthleteStatsModal } from './components/AthleteStatsModal';
 import { CareerHub } from './components/CareerHub';
+import { ConfettiBurst } from './components/ConfettiBurst';
 import { EventCardModal } from './components/EventCardModal';
 import { FamilyLegacyModal } from './components/FamilyLegacyModal';
 import { GearLockerModal } from './components/GearLockerModal';
@@ -69,6 +70,7 @@ import {
   type MetaProgress,
 } from './storage/saveManager';
 import { DYNAMO_THEME, useStageTheme } from './theme/stageTheme';
+import { shareOrDownloadTrophyCard } from './utils/trophyCard';
 
 type AppMode = 'title' | 'career' | 'practice';
 
@@ -107,6 +109,7 @@ export function App() {
   const [delayedEventVisible, setDelayedEventVisible] = useState(false);
   const [eventPopBanner, setEventPopBanner] = useState<{ id: number; text: string } | null>(null);
   const [runPointsAwarded, setRunPointsAwarded] = useState<number | null>(null);
+  const [trophyStatus, setTrophyStatus] = useState<string | null>(null);
   const recordedRunIdRef = useRef<number | null>(null);
   const keepPlayingBtnRef = useRef<HTMLButtonElement>(null);
   const resumeRaceBtnRef = useRef<HTMLButtonElement>(null);
@@ -542,13 +545,22 @@ export function App() {
     const savedMeet = career ? getCurrentMeet(career) : null;
     return (
       <div
-        className="min-h-[100dvh] w-full flex flex-col justify-between px-4 py-5 safe-top safe-bottom"
+        className="relative overflow-hidden min-h-[100dvh] w-full flex flex-col justify-between px-4 py-5 safe-top safe-bottom"
         style={{
           background: `radial-gradient(circle at top, #009A4438, ${DYNAMO_THEME.bgDark} 62%)`,
         }}
       >
+        {/* V6: Calm animated water-caustic shimmer behind the Title Screen crest */}
         <div
-          className="flex flex-col justify-between flex-1"
+          aria-hidden="true"
+          className="animate-caustic-drift pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 w-[560px] h-[420px] rounded-full blur-3xl opacity-30"
+          style={{
+            background:
+              'radial-gradient(ellipse at 40% 40%, rgba(56,189,248,0.34), rgba(0,154,68,0.28) 48%, transparent 76%)',
+          }}
+        />
+        <div
+          className="relative z-10 flex flex-col justify-between flex-1"
           inert={showLegacyShop || showNewCareerConfirm}
         >
         <div className="max-w-md mx-auto w-full flex items-center justify-between">
@@ -1111,6 +1123,13 @@ export function App() {
       {/* CAREER COMPLETE */}
       {career.screen === 'career-complete' && (
         <main className="flex-1 min-h-0 overflow-y-auto px-4 py-5 max-w-2xl mx-auto w-full space-y-4">
+          {(career.outcome === 'olympic-gold' || career.outcome === 'olympic-podium') && (
+            <ConfettiBurst
+              burstKey={`complete-${career.createdAt}`}
+              colors={['#FFD700', '#FACC15', theme.accent, '#38BDF8', '#4ADE80', '#FFFFFF']}
+              count={career.outcome === 'olympic-gold' ? 58 : 38}
+            />
+          )}
           <div
             className="rounded-2xl border-2 p-5 text-center shadow-2xl"
             style={{
@@ -1193,6 +1212,57 @@ export function App() {
               );
             })()}
           </div>
+
+          {/* V6: Shareable Christmas Keepsake Trophy Card (1080×1350 PNG) */}
+          <button
+            type="button"
+            onClick={async () => {
+              swimAudio.unlock();
+              swimAudio.playClick();
+              setTrophyStatus('Creating poster…');
+              const ncaaEntry = career.meetHistory.find((h) => h.meetId === 'ncaa-d1');
+              const ncaaLabel = ncaaEntry
+                ? ncaaEntry.rank === 1
+                  ? 'NCAA Champion (#1)'
+                  : `NCAA #${ncaaEntry.rank}`
+                : 'NCAA Career';
+              const headline =
+                career.outcome === 'olympic-gold'
+                  ? 'Brisbane 2032 Gold!'
+                  : career.outcome === 'olympic-podium'
+                    ? 'Brisbane 2032 Medalist!'
+                    : career.outcome === 'olympic-finalist'
+                      ? 'Brisbane 2032 Finalist'
+                      : 'Olympic Trials Finalist';
+              const result = await shareOrDownloadTrophyCard({
+                outcomeHeadline: headline,
+                branchLabel: `Brisbane 2032 • ${
+                  career.nationalBranch === 'taiwan' ? 'Team Taiwan' : 'Team USA'
+                }`,
+                isTaiwanGold:
+                  career.outcome === 'olympic-gold' && career.nationalBranch === 'taiwan',
+                collegeLine: college ? `${college.name} (${ncaaLabel})` : null,
+                powerPts,
+                familyRank,
+                portraitKey: theme.portraitKey,
+                theme,
+                medals: career.olympicMedals,
+                bestTimesScy: career.bestTimesScy,
+                bestTimesLcm: career.bestTimesLcm,
+              });
+              setTrophyStatus(
+                result === 'shared'
+                  ? 'Shared! 🎄'
+                  : result === 'downloaded'
+                    ? 'Saved PNG Keepsake! 📸'
+                    : 'Could not export card'
+              );
+              setTimeout(() => setTrophyStatus(null), 3200);
+            }}
+            className="touch-btn w-full min-h-[48px] py-3 rounded-2xl border-2 border-amber-300 bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 text-slate-950 font-black text-sm uppercase tracking-wider cursor-pointer shadow-[0_0_24px_rgba(250,204,21,0.38)] active:scale-[0.98] transition-transform"
+          >
+            {trophyStatus ?? '📸 Share / Save Trophy Card'}
+          </button>
 
           <div className="grid grid-cols-2 gap-2">
             <button
@@ -1396,6 +1466,7 @@ export function App() {
           prDropSec={career.lastMeetResult.prDropSec}
           newCutLabel={career.lastMeetResult.newCutLabel}
           isTrialsMeet={career.lastMeetResult.meet.order === 12}
+          isOlympicFinal={career.lastMeetResult.meet.order === 13}
           trialsTeamLabel={career.nationalBranch === 'taiwan' ? 'TEAM TAIWAN' : 'TEAM USA'}
           secondaryButtonLabel={
             career.lastMeetResult.meet.order === 12 && !career.lastMeetResult.qualified

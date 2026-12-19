@@ -92,11 +92,45 @@ class SwimAudioEngine {
     osc.stop(now + 0.19);
   }
 
-  /** Crisp Omega electronic starting horn */
-  public playStartBeep(): void {
+  /** Stage-aware starting horn: crisp electronic club/HS beep vs. deeper Olympic arena horn with hall reverb tail */
+  public playStartBeep(isOlympic = false): void {
     const ctx = this.ready();
     if (!ctx) return;
     const now = ctx.currentTime;
+
+    if (isOlympic) {
+      // Deeper multi-harmonic arena horn + subtle simulated hall reverb taps
+      const echoes = [
+        { delay: 0, gainScale: 1.0, dur: 0.42 },
+        { delay: 0.085, gainScale: 0.34, dur: 0.46 },
+        { delay: 0.19, gainScale: 0.16, dur: 0.52 },
+      ];
+      echoes.forEach(({ delay, gainScale, dur }) => {
+        const t = now + delay;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(1650, t);
+        filter.frequency.exponentialRampToValueAtTime(680, t + dur);
+        filter.connect(ctx.destination);
+
+        [220, 330, 440, 660].forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = i % 2 === 0 ? 'sawtooth' : 'triangle';
+          osc.frequency.setValueAtTime(freq, t);
+          const peak = (i === 0 ? 0.085 : i === 1 ? 0.06 : 0.045) * gainScale;
+          gain.gain.setValueAtTime(0.001, t);
+          gain.gain.linearRampToValueAtTime(peak, t + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+          osc.connect(gain);
+          gain.connect(filter);
+          osc.start(t);
+          osc.stop(t + dur + 0.03);
+        });
+      });
+      return;
+    }
+
     [880, 1320].forEach((freq, i) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -110,6 +144,27 @@ class SwimAudioEngine {
       osc.start(now);
       osc.stop(now + 0.26);
     });
+  }
+
+  /** Subtle pitch-rising crystalline chime when holding optimal final-50 cadence */
+  public playCadenceChime(step = 0): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const scale = [659.25, 739.99, 880, 987.77, 1174.66];
+    const freq = scale[step % scale.length];
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 1.06, now + 0.09);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.038, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.14);
   }
 
   /** Filtered white-noise splash for alternating clean strokes */
@@ -205,13 +260,13 @@ class SwimAudioEngine {
     osc.stop(now + 0.18);
   }
 
-  /** Celebratory arpeggio fanfares */
+  /** Celebratory arpeggio + warm harmonic chord fanfares */
   public playFanfare(kind: 'pr' | 'cut' | 'family' | 'gold'): void {
     const ctx = this.ready();
     if (!ctx) return;
     const now = ctx.currentTime;
     const chords: Record<typeof kind, number[]> = {
-      pr: [523.25, 659.25, 783.99],
+      pr: [523.25, 659.25, 783.99, 1046.5],
       cut: [440, 554.37, 659.25, 880],
       family: [523.25, 659.25, 783.99, 1046.5],
       gold: [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98],
@@ -221,20 +276,38 @@ class SwimAudioEngine {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = kind === 'gold' ? 'triangle' : 'sine';
-      const step = kind === 'gold' ? 0.09 : 0.075;
+      const step = kind === 'gold' ? 0.085 : 0.072;
       const t = now + i * step;
       osc.frequency.setValueAtTime(freq, t);
       gain.gain.setValueAtTime(0.001, t);
-      gain.gain.linearRampToValueAtTime(kind === 'gold' ? 0.12 : 0.095, t + 0.015);
+      gain.gain.linearRampToValueAtTime(kind === 'gold' ? 0.115 : 0.09, t + 0.015);
       gain.gain.exponentialRampToValueAtTime(
         0.001,
-        t + (i === notes.length - 1 ? 0.65 : 0.28)
+        t + (i === notes.length - 1 ? 0.85 : 0.34)
       );
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(t);
-      osc.stop(t + 0.7);
+      osc.stop(t + 0.9);
     });
+
+    // Subtle sustained warm chord swell underneath PR / Cut / Gold fanfares
+    if (kind === 'gold' || kind === 'pr' || kind === 'cut') {
+      const bed = kind === 'cut' ? [220, 329.63, 440] : [261.63, 329.63, 392.0];
+      bed.forEach((freq) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now + 0.04);
+        gain.gain.setValueAtTime(0.001, now + 0.04);
+        gain.gain.linearRampToValueAtTime(kind === 'gold' ? 0.048 : 0.032, now + 0.18);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 1.05);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + 0.04);
+        osc.stop(now + 1.1);
+      });
+    }
   }
 
   public playClick(): void {

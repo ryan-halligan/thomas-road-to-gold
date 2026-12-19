@@ -718,6 +718,7 @@ export function buildRaceConfigForMeet(career: CareerState): RaceConfig {
     startBoostMult: gearFx.startBoostMult,
     hasMirroredGoggles: gearFx.hasMirroredGoggles,
     suitVisualTier: gearFx.suitVisualTier,
+    isOlympicArena: meet.order === 13,
     rivals: buildRivalsForMeet(meet, activeEventId, leaderTargetSec, college),
     seed: career.createdAt + career.meetOrder * 997 + career.olympicEventIndex * 131,
   };
@@ -863,6 +864,7 @@ export function buildOlympic4x100MedleyRelaySpec(career: CareerState): RelaySpec
       startBoostMult: gearFx.startBoostMult,
       hasMirroredGoggles: gearFx.hasMirroredGoggles,
       suitVisualTier: gearFx.suitVisualTier,
+      isOlympicArena: true,
       // Full fixed 8-nation field (zero duplicate FIN placeholders in walkout — B20)
       rivals: [
         { id: 'oly-rl-ger', name: 'Lukas Märtens', shortName: 'L. Märtens', team: 'GER', capColor: '#F59E0B', suitColor: '#111827', targetTimeSec: 53.35, pacing: 'even', laneNumber: 1 },
