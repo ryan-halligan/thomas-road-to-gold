@@ -82,6 +82,9 @@ export interface RunHistoryRecord {
   powerPts: number;
   familyRankReached: number; // 1 (Thomas Gold) .. 10
   legacyPointsEarned: number;
+  /** Accurate multi-event medal tally from this run (B19) */
+  goldsEarned?: number;
+  medalsEarned?: number;
 }
 
 export interface MetaProgress {
@@ -95,6 +98,8 @@ export interface MetaProgress {
   allTimePRsScy: Partial<Record<PlayableEventId, number>>;
   highestFamilyRank: number; // 10 = bottom, 1 = Olympic Gold
   runHistory: RunHistoryRecord[];
+  /** Idempotency registry preventing duplicate LP/run/medal awards on reload (B03) */
+  awardedRunIds: string[];
   seenIntro: boolean;
 }
 
@@ -110,6 +115,7 @@ export function createDefaultMeta(): MetaProgress {
     allTimePRsScy: {},
     highestFamilyRank: 10,
     runHistory: [],
+    awardedRunIds: [],
     seenIntro: false,
   };
 }
@@ -120,12 +126,17 @@ export function loadMetaProgress(): MetaProgress {
     if (!raw) return createDefaultMeta();
     const parsed = JSON.parse(raw) as Partial<MetaProgress>;
     if (!parsed || parsed.version !== 1) return createDefaultMeta();
+    const runHistory = Array.isArray(parsed.runHistory) ? parsed.runHistory : [];
+    const awardedRunIds = Array.isArray(parsed.awardedRunIds)
+      ? parsed.awardedRunIds
+      : runHistory.map((r) => r.id);
     return {
       ...createDefaultMeta(),
       ...parsed,
       unlockedPerks: Array.isArray(parsed.unlockedPerks) ? parsed.unlockedPerks : [],
       allTimePRsScy: parsed.allTimePRsScy ?? {},
-      runHistory: Array.isArray(parsed.runHistory) ? parsed.runHistory : [],
+      runHistory,
+      awardedRunIds,
     };
   } catch {
     return createDefaultMeta();
@@ -170,11 +181,23 @@ export function unlockLegacyPerk(meta: MetaProgress, perkId: LegacyPerkId): Meta
   return next;
 }
 
+export function isRunAlreadyAwarded(meta: MetaProgress, runId: string): boolean {
+  return (
+    meta.awardedRunIds.includes(runId) ||
+    meta.runHistory.some((r) => r.id === runId)
+  );
+}
+
 export function recordCompletedRun(
   meta: MetaProgress,
   record: RunHistoryRecord,
   runBestTimesScy: Partial<Record<PlayableEventId, number>>
 ): MetaProgress {
+  // B03: Strict idempotency guard — never double-award LP, runs, or medals on reload!
+  if (isRunAlreadyAwarded(meta, record.id)) {
+    return meta;
+  }
+
   const mergedPRs: Partial<Record<PlayableEventId, number>> = { ...meta.allTimePRsScy };
   (Object.keys(runBestTimesScy) as PlayableEventId[]).forEach((evId) => {
     const t = runBestTimesScy[evId];
@@ -184,18 +207,24 @@ export function recordCompletedRun(
     }
   });
 
+  // B19: Count exact multi-event medals from this run
+  const goldsEarned =
+    record.goldsEarned ?? (record.outcome === 'olympic-gold' ? 1 : 0);
+  const medalsEarned =
+    record.medalsEarned ??
+    (record.outcome === 'olympic-gold' || record.outcome === 'olympic-podium' ? 1 : 0);
+
   const next: MetaProgress = {
     ...meta,
     totalRuns: meta.totalRuns + 1,
-    goldWins: meta.goldWins + (record.outcome === 'olympic-gold' ? 1 : 0),
-    medals:
-      meta.medals +
-      (record.outcome === 'olympic-gold' || record.outcome === 'olympic-podium' ? 1 : 0),
+    goldWins: meta.goldWins + goldsEarned,
+    medals: meta.medals + medalsEarned,
     legacyPoints: meta.legacyPoints + record.legacyPointsEarned,
     totalLegacyEarned: meta.totalLegacyEarned + record.legacyPointsEarned,
     allTimePRsScy: mergedPRs,
     highestFamilyRank: Math.min(meta.highestFamilyRank, record.familyRankReached),
     runHistory: [record, ...meta.runHistory].slice(0, 15),
+    awardedRunIds: [...meta.awardedRunIds, record.id].slice(-60),
   };
   saveMetaProgress(next);
   return next;

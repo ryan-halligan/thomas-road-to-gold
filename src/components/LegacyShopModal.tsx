@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { PLAYABLE_EVENTS, type PlayableEventId } from '../engine/balance';
 import { formatSwimTime } from '../engine/raceEngine';
 import { swimAudio } from '../engine/audio';
@@ -21,6 +22,17 @@ export function LegacyShopModal({
   onUnlockPerk,
   onClose,
 }: LegacyShopModalProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    dialogRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   const prEntries = (Object.keys(meta.allTimePRsScy) as PlayableEventId[]).filter(
     (k) => meta.allTimePRsScy[k] !== undefined
   );
@@ -28,7 +40,12 @@ export function LegacyShopModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-5">
       <div
-        className="w-full max-w-lg max-h-[92dvh] flex flex-col rounded-2xl border-2 shadow-2xl overflow-hidden"
+        ref={dialogRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Halligan Legacy Shop"
+        className="w-full max-w-lg max-h-[92dvh] flex flex-col rounded-2xl border-2 shadow-2xl overflow-hidden outline-none"
         style={{ backgroundColor: theme.bgDark, borderColor: theme.accent }}
       >
         <div
@@ -130,8 +147,8 @@ export function LegacyShopModal({
                   </div>
 
                   {owned ? (
-                    <span className="shrink-0 px-2.5 py-1 rounded-full bg-emerald-500/25 border border-emerald-400/50 text-[10px] font-black uppercase text-emerald-300">
-                      Active
+                    <span className="shrink-0 px-2 py-1 rounded-full bg-emerald-500/25 border border-emerald-400/50 text-[9px] font-black uppercase text-emerald-300 text-center leading-tight">
+                      Owned • Next Career
                     </span>
                   ) : (
                     <button
@@ -142,7 +159,7 @@ export function LegacyShopModal({
                         swimAudio.playFanfare('cut');
                         onUnlockPerk(perk.id);
                       }}
-                      className={`touch-btn shrink-0 px-3 py-1.5 rounded-xl font-black text-xs uppercase cursor-pointer transition-transform active:scale-95 ${
+                      className={`touch-btn shrink-0 min-h-[44px] px-3.5 py-2 rounded-xl font-black text-xs uppercase cursor-pointer transition-transform active:scale-95 ${
                         canAfford ? '' : 'opacity-40 cursor-not-allowed'
                       }`}
                       style={
@@ -166,7 +183,7 @@ export function LegacyShopModal({
               style={{ backgroundColor: theme.surface }}
             >
               <div className="text-[10px] font-black uppercase tracking-wider text-white/65 mb-1.5">
-                All-Time Personal Bests (SCY Equiv.)
+                All-Time Raced Personal Bests (SCY)
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {prEntries.map((evId) => (

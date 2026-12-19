@@ -50,11 +50,11 @@ const SLIDES = [
     date: 'Age 14 • Dynamo Swim Club',
     badge: 'Chapter 5 • Brisbane 2032 Awaits',
     title: 'Coded For Excellence (#DynaDNA)',
-    caption: 'Woodie B Malone Meet Day — #85 USA in the 200 Back (1:58.01 AAA). Next stop: Futures, NCAA & Brisbane 2032 Gold!',
+    caption: 'Woodie B Malone Meet Day — #85 USA in the 200 Back (1:58.01 AAA). You kept the ribbons. Now go get that cut.',
     photo: './assets/intro/intro-dynamo.jpg',
     bg: 'from-[#004D22] via-[#007A36] to-[#041A10]',
     accent: '#D6E800',
-    highlights: ['200 BK 1:58.01', 'Futures 1:52.79', 'Brisbane 2032 🥇'],
+    highlights: ['AAAA 1:55.99', 'Futures 1:52.79', 'Brisbane 2032 🥇'],
   },
 ];
 
@@ -99,7 +99,7 @@ export function IntroSequence({ onComplete }: IntroSequenceProps) {
             swimAudio.unlock();
             onComplete();
           }}
-          className="touch-btn px-3 py-1 rounded-full bg-black/45 border border-white/25 text-white/90 text-[11px] font-black uppercase tracking-wider cursor-pointer hover:bg-black/65"
+          className="touch-btn min-h-[44px] px-4 py-2 rounded-full bg-black/45 border border-white/25 text-white/90 text-[11px] font-black uppercase tracking-wider cursor-pointer hover:bg-black/65"
         >
           Skip Intro →
         </button>

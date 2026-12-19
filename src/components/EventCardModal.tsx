@@ -14,18 +14,40 @@ const CHOICE_PALETTES = [
   { bg: 'linear-gradient(135deg, rgba(245,158,11,0.28), rgba(217,119,6,0.16))', border: 'rgba(251,191,36,0.65)' },
 ];
 
-/** Converts compact tag strings like "+UW -FAT +GPA" into crisp readable chips */
-function formatTagChips(tag: string): string[] {
-  return tag
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((tok) => {
-      if (tok === '-FAT') return '+ENERGY';
-      if (tok === '+FAT') return '-ENERGY';
-      if (tok === '+COMP') return '+MORALE';
-      if (tok === '+PTS') return '+RECRUIT';
-      return tok;
-    });
+/**
+ * Auto-generates honest effect chips directly from `choice.effect` so every
+ * upside AND every downside (energy loss, GPA dip, peak dip) is always shown,
+ * using consistent stat terminology ("COMPOSURE", never "Morale") — B12.
+ */
+function buildEffectChips(
+  effect: StoryEventCard['choices'][number]['effect']
+): { label: string; isNeg: boolean }[] {
+  const chips: { label: string; isNeg: boolean }[] = [];
+  const pushNum = (val: number | undefined, unit: string, invertNeg = false) => {
+    if (!val || Math.abs(val) < 0.001) return;
+    const isNeg = invertNeg ? val > 0 : val < 0;
+    const mag = Number.isInteger(val) ? Math.abs(val) : Math.abs(val).toFixed(2);
+    chips.push({ label: `${isNeg ? '-' : '+'}${mag} ${unit}`, isNeg });
+  };
+
+  pushNum(effect.speed, 'SPD');
+  pushNum(effect.endurance, 'END');
+  pushNum(effect.underwaters, 'UW');
+  pushNum(effect.composure, 'COMPOSURE');
+  pushNum(effect.gpa, 'GPA');
+  // Invert fatigue -> player-friendly ENERGY
+  pushNum(effect.fatigue, 'ENERGY', true);
+  pushNum(effect.taperBonus, 'PEAK');
+  pushNum(effect.fitnessBank, 'FITNESS');
+  pushNum(effect.powerPtsBonus, 'RECRUIT');
+  if (effect.stroke) {
+    const label = effect.stroke.id.slice(0, 4).toUpperCase();
+    pushNum(effect.stroke.delta, label);
+  }
+  if (effect.strokeAll) {
+    pushNum(effect.strokeAll, 'ALL STROKES');
+  }
+  return chips;
 }
 
 export function EventCardModal({ event, theme, onChoose }: EventCardModalProps) {
@@ -72,7 +94,7 @@ export function EventCardModal({ event, theme, onChoose }: EventCardModalProps) 
           <div className="space-y-2.5 pt-0.5">
             {event.choices.map((ch, idx) => {
               const pal = CHOICE_PALETTES[idx % CHOICE_PALETTES.length];
-              const chips = formatTagChips(ch.tag);
+              const chips = buildEffectChips(ch.effect);
               return (
                 <button
                   key={ch.label}
@@ -92,21 +114,18 @@ export function EventCardModal({ event, theme, onChoose }: EventCardModalProps) 
                     {ch.label}
                   </div>
                   <div className="flex items-center flex-wrap gap-1.5 mt-1.5">
-                    {chips.map((chip) => {
-                      const isNeg = chip.startsWith('-');
-                      return (
-                        <span
-                          key={chip}
-                          className={`omega-digits px-2 py-0.5 rounded-full border text-[10px] font-black uppercase tracking-wide ${
-                            isNeg
-                              ? 'bg-rose-500/25 border-rose-400/50 text-rose-200'
-                              : 'bg-black/35 border-white/25 text-white'
-                          }`}
-                        >
-                          {chip}
-                        </span>
-                      );
-                    })}
+                    {chips.map((chip) => (
+                      <span
+                        key={chip.label}
+                        className={`omega-digits px-2 py-0.5 rounded-full border text-[10px] font-black uppercase tracking-wide ${
+                          chip.isNeg
+                            ? 'bg-rose-500/25 border-rose-400/50 text-rose-200'
+                            : 'bg-black/35 border-white/25 text-white'
+                        }`}
+                      >
+                        {chip.label}
+                      </span>
+                    ))}
                   </div>
                 </button>
               );

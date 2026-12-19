@@ -47,39 +47,40 @@ export function OlympicWalkoutModal({
         };
   });
 
-  const [revealedCount, setRevealedCount] = useState(1);
+  const [spotlightActive, setSpotlightActive] = useState(false);
 
   useEffect(() => {
     swimAudio.unlock();
+    // Stadium crowd swell during walkout (no starter beep — W13)
     swimAudio.startCrowdRoar();
-    const interval = setInterval(() => {
-      setRevealedCount((c) => {
-        if (c >= lanes.length) {
-          clearInterval(interval);
-          return c;
-        }
-        return c + 1;
-      });
-    }, 240);
+    const timer = setTimeout(() => {
+      setSpotlightActive(true);
+      swimAudio.playCheer();
+    }, 550);
     return () => {
-      clearInterval(interval);
+      clearTimeout(timer);
       swimAudio.stopCrowdRoar();
     };
-  }, [lanes.length]);
+  }, []);
 
   const handleProceed = () => {
     swimAudio.stopCrowdRoar();
-    swimAudio.playStartBeep();
     onWalkOut();
   };
 
+  const mainRival = config.rivals.find((r) => r.isMainRival) ?? null;
+
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col justify-between p-4 sm:p-6 safe-top safe-bottom overflow-y-auto"
-      style={{
-        background: `radial-gradient(ellipse at 50% 18%, ${theme.accent}33, ${theme.primaryDark} 42%, #02060D 92%)`,
-      }}
+      className="fixed inset-0 z-50 flex flex-col justify-between p-4 sm:p-6 safe-top safe-bottom overflow-y-auto bg-[#040B1A]"
     >
+      {/* Solid Opaque Deep-Navy Base beneath radial gradient & spotlight beams (B16) */}
+      <div
+        className="pointer-events-none fixed inset-0"
+        style={{
+          background: `radial-gradient(ellipse at 50% 18%, ${theme.accent}33, ${theme.primaryDark} 42%, #02060D 92%)`,
+        }}
+      />
       {/* Stadium Spotlight Beams */}
       <div
         className="pointer-events-none fixed inset-0 opacity-25"
@@ -142,34 +143,42 @@ export function OlympicWalkoutModal({
           </span>
         </div>
 
-        {/* Animated Lane-by-Lane Finalists Intro Strip */}
+        {/* Full Finalists Field introduced together, spotlighting Thomas + top rival (W13) */}
         <div className="w-full rounded-2xl border border-amber-400/35 bg-black/60 backdrop-blur-sm p-2.5 space-y-1 text-left">
-          <div className="text-[9px] font-black uppercase tracking-[0.22em] text-amber-300/80 px-1.5 pb-0.5">
-            Tonight&apos;s Finalists • Lanes 1–{config.laneCount}
+          <div className="flex items-center justify-between text-[9px] font-black uppercase tracking-[0.2em] text-amber-300/80 px-1.5 pb-0.5">
+            <span>Tonight&apos;s Finalists • Lanes 1–{config.laneCount}</span>
+            {mainRival && spotlightActive && (
+              <span className="text-rose-300">vs. {mainRival.shortName}</span>
+            )}
           </div>
-          {lanes.slice(0, revealedCount).map((ln) => (
-            <div
-              key={ln.laneNumber}
-              className={`flex items-center justify-between px-2.5 py-1 rounded-lg text-xs transition-all ${
-                ln.isPlayer
-                  ? 'bg-amber-400/25 border border-amber-300 text-amber-200 font-black'
-                  : 'bg-white/[0.04] text-white/85'
-              }`}
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="omega-digits text-[10px] font-black w-5 text-amber-300">
-                  L{ln.laneNumber}
-                </span>
-                <span className="truncate font-bold">{ln.name}</span>
-                <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-white/10 text-white/80 shrink-0">
-                  {ln.team}
+          {lanes.map((ln) => {
+            const isTopRival = Boolean(mainRival && ln.name === mainRival.name);
+            return (
+              <div
+                key={ln.laneNumber}
+                className={`flex items-center justify-between px-2.5 py-1 rounded-lg text-xs transition-all duration-300 ${
+                  ln.isPlayer
+                    ? 'bg-amber-400/25 border border-amber-300 text-amber-200 font-black scale-[1.01]'
+                    : isTopRival && spotlightActive
+                      ? 'bg-rose-500/20 border border-rose-400/60 text-rose-100 font-bold'
+                      : 'bg-white/[0.04] text-white/85'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="omega-digits text-[10px] font-black w-5 text-amber-300">
+                    L{ln.laneNumber}
+                  </span>
+                  <span className="truncate font-bold">{ln.name}</span>
+                  <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-white/10 text-white/80 shrink-0">
+                    {ln.team}
+                  </span>
+                </div>
+                <span className="omega-digits text-[11px] font-bold shrink-0">
+                  {formatSwimTime(ln.seedTime)}
                 </span>
               </div>
-              <span className="omega-digits text-[11px] font-bold shrink-0">
-                {formatSwimTime(ln.seedTime)}
-              </span>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 

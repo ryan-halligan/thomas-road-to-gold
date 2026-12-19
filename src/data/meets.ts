@@ -241,7 +241,7 @@ export const MILESTONE_MEETS: MeetDefinition[] = [
     ],
   },
 
-  // ===================== ACT 3 — TOP 25 NCAA COLLEGE (Age 18–21) =====================
+  // ===================== ACT 3 — TOP 25 NCAA COLLEGE (Age 18–19) =====================
   {
     id: 'college-rival-dual',
     order: 8,
@@ -261,7 +261,7 @@ export const MILESTONE_MEETS: MeetDefinition[] = [
     rivals: [
       { id: 'cd-1', name: 'Jake Morales', shortName: 'J. Morales', team: 'RIV', capColor: '#64748B', suitColor: '#0F172A', offset200Sec: 2.0, pacing: 'even', laneNumber: 1 },
       { id: 'cd-2', name: 'Evan Scott', shortName: 'E. Scott', team: 'RIV', capColor: '#475569', suitColor: '#0F172A', offset200Sec: 1.1, pacing: 'negative', laneNumber: 2 },
-      { id: 'cd-3', name: 'Lucas Waasdorp', shortName: 'L. Waasdorp', team: 'MINES', capColor: '#1D4ED8', suitColor: '#0F172A', offset200Sec: 0.0, pacing: 'even', laneNumber: 3, isMainRival: true },
+      { id: 'cd-3', name: 'Owen Vance', shortName: 'O. Vance', team: 'RIV', capColor: '#475569', suitColor: '#0F172A', offset200Sec: 0.0, pacing: 'even', laneNumber: 3, isMainRival: true },
       { id: 'cd-5', name: 'Ben Harper', shortName: 'B. Harper', team: 'RIV', capColor: '#334155', suitColor: '#0F172A', offset200Sec: 0.65, pacing: 'frontHalf', laneNumber: 5 },
       { id: 'cd-6', name: 'Kai Nguyen', shortName: 'K. Nguyen', team: 'RIV', capColor: '#64748B', suitColor: '#0F172A', offset200Sec: 1.6, pacing: 'negative', laneNumber: 6 },
     ],
@@ -298,7 +298,7 @@ export const MILESTONE_MEETS: MeetDefinition[] = [
     name: 'Conference Championships',
     shortName: 'Conf. Champs',
     venue: 'Championship Aquatic Complex',
-    ageLabel: 'Age 20',
+    ageLabel: 'Age 19',
     course: 'SCY',
     laneCount: 6,
     playerLaneNumber: 4,
@@ -322,7 +322,7 @@ export const MILESTONE_MEETS: MeetDefinition[] = [
     name: 'NCAA Division I Championships',
     shortName: 'NCAA D1',
     venue: 'National Championship Natatorium',
-    ageLabel: 'Age 21',
+    ageLabel: 'Age 19',
     course: 'SCY',
     laneCount: 8,
     playerLaneNumber: 4,
@@ -342,7 +342,7 @@ export const MILESTONE_MEETS: MeetDefinition[] = [
     ],
   },
 
-  // ===================== ACT 4 — TRIALS & OLYMPIC GAMES (Age 22) =====================
+  // ===================== ACT 4 — TRIALS & BRISBANE 2032 OLYMPIC GAMES (Age 19–20) =====================
   {
     id: 'olympic-trials-usa',
     order: 12,
@@ -466,6 +466,34 @@ export function getMeetForStep(
   return base;
 }
 
+// W13: Event-specialist Olympic finalists rotated cleanly per event in Brisbane 2032
+const OLYMPIC_EVENT_SPECIALISTS: Partial<Record<PlayableEventId, { lane: number; name: string; shortName: string; team: string }[]>> = {
+  '200-fr': [
+    { lane: 1, name: 'David Popovici', shortName: 'D. Popovici', team: 'ROU' },
+    { lane: 5, name: 'Matthew Richards', shortName: 'M. Richards', team: 'GBR' },
+    { lane: 6, name: 'Kyle Chalmers', shortName: 'K. Chalmers', team: 'AUS' },
+    { lane: 7, name: 'Lukas Märtens', shortName: 'L. Märtens', team: 'GER' },
+  ],
+  '200-im': [
+    { lane: 5, name: 'Léon Marchand', shortName: 'L. Marchand', team: 'FRA' },
+    { lane: 6, name: 'Duncan Scott', shortName: 'D. Scott', team: 'GBR' },
+    { lane: 7, name: 'Carson Foster', shortName: 'C. Foster', team: 'USA' },
+    { lane: 8, name: 'Daiya Seto', shortName: 'D. Seto', team: 'JPN' },
+  ],
+  '200-fl': [
+    { lane: 5, name: 'Kristóf Milák', shortName: 'K. Milák', team: 'HUN' },
+    { lane: 6, name: 'Léon Marchand', shortName: 'L. Marchand', team: 'FRA' },
+    { lane: 7, name: 'Noè Ponti', shortName: 'N. Ponti', team: 'SUI' },
+    { lane: 8, name: 'Tomoru Honda', shortName: 'T. Honda', team: 'JPN' },
+  ],
+  '100-bk': [
+    { lane: 5, name: 'Thomas Ceccon', shortName: 'T. Ceccon', team: 'ITA' },
+    { lane: 6, name: 'Pieter Coetze', shortName: 'P. Coetze', team: 'RSA' },
+    { lane: 7, name: 'Ryan Murphy', shortName: 'R. Murphy', team: 'USA' },
+    { lane: 8, name: 'Xu Jiayu', shortName: 'X. Jiayu', team: 'CHN' },
+  ],
+};
+
 export function buildRivalsForMeet(
   meet: MeetDefinition,
   eventId: PlayableEventId,
@@ -473,15 +501,16 @@ export function buildRivalsForMeet(
   college: CollegeDef | null
 ): RivalConfig[] {
   const distScale = eventId === '100-bk' ? 0.48 : 1.0;
+  const specialists =
+    meet.order === 13 ? OLYMPIC_EVENT_SPECIALISTS[eventId] ?? [] : [];
   return meet.rivals.map((r) => {
+    const spec = specialists.find((sp) => sp.lane === r.laneNumber);
     const teamTag =
-      r.team === 'CONF' && college
-        ? college.conference
-        : r.team;
+      spec?.team ?? (r.team === 'CONF' && college ? college.conference : r.team);
     return {
       id: r.id,
-      name: r.name,
-      shortName: r.shortName,
+      name: spec?.name ?? r.name,
+      shortName: spec?.shortName ?? r.shortName,
       team: teamTag,
       capColor: r.capColor,
       suitColor: r.suitColor,

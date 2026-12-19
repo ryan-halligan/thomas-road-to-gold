@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getNextCutTarget } from '../data/cuts';
 import {
   BALANCE,
@@ -11,6 +11,7 @@ import { formatSwimTime } from '../engine/raceEngine';
 import { swimAudio } from '../engine/audio';
 import {
   computeProjectedCourseTime,
+  getActiveEventId,
   getCurrentMeet,
   getMeetLeaderTargetSec,
   type CareerState,
@@ -22,6 +23,8 @@ interface CareerHubProps {
   career: CareerState;
   theme: StageTheme;
   trainingLocked?: boolean;
+  /** W09: Optional brief punchline banner passed from parent after choosing a story event */
+  externalPopBanner?: { id: number; text: string } | null;
   onTrain: (focus: TrainingFocusId) => void;
   onRace: () => void;
   onSwitchEvent: (eventId: PlayableEventId) => void;
@@ -150,6 +153,7 @@ export function CareerHub({
   career,
   theme,
   trainingLocked = false,
+  externalPopBanner = null,
   onTrain,
   onRace,
   onSwitchEvent,
@@ -158,20 +162,41 @@ export function CareerHub({
   const [showEventSheet, setShowEventSheet] = useState(false);
   const [popBanner, setPopBanner] = useState<{ id: number; text: string } | null>(null);
   const [localLock, setLocalLock] = useState(false);
+  const eventSheetRef = useRef<HTMLDivElement>(null);
 
   const isLocked = trainingLocked || localLock;
 
   const currentMeet = getCurrentMeet(career);
-  const currentEvent = PLAYABLE_EVENTS[career.primaryEvent];
+  const isOlympicLocked =
+    currentMeet.order === 13 && career.olympicSchedule.length > 0;
+  const activeEventId = getActiveEventId(career);
+  const currentEvent = PLAYABLE_EVENTS[activeEventId];
   const projectedCourseTime = computeProjectedCourseTime(
     career,
-    career.primaryEvent,
+    activeEventId,
     currentMeet.course
   );
-  const meetLeaderTarget = getMeetLeaderTargetSec(currentMeet, career.primaryEvent);
+  const meetLeaderTarget = getMeetLeaderTargetSec(currentMeet, activeEventId);
   const projectedAhead = projectedCourseTime <= meetLeaderTarget;
-  const bestScyForCut = career.bestTimesScy[career.primaryEvent] ?? currentEvent.baselineScySec;
-  const nextCut = getNextCutTarget(career.primaryEvent, bestScyForCut, currentMeet.course);
+  const bestScyForCut = career.bestTimesScy[activeEventId] ?? currentEvent.baselineScySec;
+  const nextCut = getNextCutTarget(activeEventId, bestScyForCut, currentMeet.course);
+
+  useEffect(() => {
+    if (!showEventSheet) return;
+    eventSheetRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowEventSheet(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showEventSheet]);
+
+  // Close event sheet automatically if a story card or lock engages (B05/B15)
+  useEffect(() => {
+    if (trainingLocked || isOlympicLocked) {
+      setShowEventSheet(false);
+    }
+  }, [trainingLocked, isOlympicLocked]);
 
   // Player-friendly inverted fatigue -> ENERGY (100 = fresh, <25 = HEAVY LEGS!)
   const energy = Math.max(0, Math.min(100, Math.round(100 - career.fatigue)));
@@ -197,11 +222,11 @@ export function CareerHub({
   return (
     <main className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-3 flex flex-col">
       <div className="max-w-xl mx-auto w-full my-auto space-y-3.5 pb-4 relative">
-        {/* Juicy Floating Stat Pop Banner */}
-        {popBanner && (
+        {/* Juicy Floating Stat Pop Banner (training OR story event punchline — W09) */}
+        {(externalPopBanner ?? popBanner) && (
           <div
-            key={popBanner.id}
-            className="animate-stat-pop pointer-events-none absolute -top-2 left-1/2 z-30 px-4 py-1.5 rounded-full font-black text-sm tracking-wide shadow-2xl border-2 whitespace-nowrap"
+            key={(externalPopBanner ?? popBanner)!.id}
+            className="animate-stat-pop pointer-events-none absolute -top-2 left-1/2 z-30 max-w-[calc(100vw-28px)] px-4 py-1.5 rounded-2xl font-black text-xs sm:text-sm tracking-wide shadow-2xl border-2 text-center leading-snug"
             style={{
               backgroundColor: theme.bgDark,
               borderColor: theme.accent,
@@ -209,7 +234,7 @@ export function CareerHub({
               boxShadow: `0 0 24px ${theme.accent}77`,
             }}
           >
-            {popBanner.text}
+            {(externalPopBanner ?? popBanner)!.text}
           </div>
         )}
 
@@ -262,25 +287,36 @@ export function CareerHub({
                 {currentMeet.shortName}
               </h2>
 
-              {/* Tappable compact event pill */}
+              {/* Tappable compact event pill (locked during Olympic schedule & story events) */}
               <button
                 type="button"
+                disabled={isLocked || isOlympicLocked}
                 onClick={() => {
+                  if (isLocked || isOlympicLocked) return;
                   swimAudio.unlock();
                   swimAudio.playClick();
                   setShowEventSheet(true);
                 }}
-                className="touch-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/40 hover:bg-black/60 border text-[11px] font-black uppercase tracking-wide cursor-pointer transition-colors"
+                className={`touch-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/40 border text-[11px] font-black uppercase tracking-wide transition-colors ${
+                  isLocked || isOlympicLocked
+                    ? 'opacity-85 cursor-default'
+                    : 'hover:bg-black/60 cursor-pointer'
+                }`}
                 style={{ borderColor: `${theme.accent}66`, color: theme.accent }}
+                title={isOlympicLocked ? 'Locked to Olympic Schedule' : 'Switch Event'}
               >
                 <span>{currentEvent.shortLabel}</span>
-                <span className="text-[9px] opacity-80">▾</span>
+                {isOlympicLocked ? (
+                  <span className="text-[9px] opacity-80">🔒</span>
+                ) : (
+                  <span className="text-[9px] opacity-80">▾</span>
+                )}
               </button>
 
               {/* Crisp 1-line Matchup Strip */}
               <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-xs font-extrabold pt-0.5 omega-digits">
                 <span className={projectedAhead ? 'text-emerald-300' : 'text-rose-300'}>
-                  You: {formatSwimTime(projectedCourseTime)}
+                  Proj: {formatSwimTime(projectedCourseTime)}
                 </span>
                 <span className="text-white/35">vs</span>
                 <span className="text-white/80">
@@ -288,13 +324,16 @@ export function CareerHub({
                 </span>
               </div>
 
-              {/* Single Crisp Next USA Swimming Cut Pill */}
-              {nextCut && (
-                <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-300/40 text-[10px] font-black text-amber-200 omega-digits">
-                  🎯 {nextCut.cut.shortLabel} {formatSwimTime(nextCut.targetSec)}{' '}
-                  <span className="opacity-80">({nextCut.deltaSec.toFixed(2)}s)</span>
+              {/* Single Crisp PB -> Cut Pill (or Olympic Medal Pace in Brisbane 2032 — W08) */}
+              {currentMeet.order === 13 ? (
+                <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/60 text-[10px] font-black text-amber-200 omega-digits">
+                  🥇 Medal Pace: {formatSwimTime(meetLeaderTarget + 0.58)}
                 </div>
-              )}
+              ) : nextCut ? (
+                <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-300/40 text-[10px] font-black text-amber-200 omega-digits">
+                  🎯 PB {formatSwimTime(currentMeet.course === 'LCM' ? (career.bestTimesLcm?.[activeEventId] ?? bestScyForCut * currentEvent.lcmFactor) : bestScyForCut)} → {nextCut.cut.shortLabel} {formatSwimTime(nextCut.targetSec)}
+                </div>
+              ) : null}
             </div>
           </div>
 
@@ -426,11 +465,11 @@ export function CareerHub({
               })}
             </div>
 
-            <div className="flex items-center justify-between px-1 pt-0.5">
+            <div className="flex items-center justify-between gap-2 px-1 pt-0.5">
               <button
                 type="button"
                 onClick={() => setShowAllOptions((s) => !s)}
-                className="touch-btn text-[11px] font-bold text-white/60 hover:text-white underline cursor-pointer"
+                className="touch-btn min-h-[44px] px-2 text-[11px] font-bold text-white/70 hover:text-white underline cursor-pointer flex items-center"
               >
                 {showAllOptions ? 'Show 3 quick picks' : 'Show all 5 options'}
               </button>
@@ -438,7 +477,7 @@ export function CareerHub({
                 type="button"
                 disabled={isLocked}
                 onClick={onRace}
-                className={`touch-btn text-[11px] font-black uppercase tracking-wider ${
+                className={`touch-btn min-h-[44px] px-2 text-[11px] font-black uppercase tracking-wider flex items-center ${
                   isLocked ? 'opacity-40 pointer-events-none' : 'cursor-pointer'
                 }`}
                 style={{ color: theme.accent }}
@@ -472,8 +511,14 @@ export function CareerHub({
 
             <button
               type="button"
-              onClick={onRace}
-              className="touch-btn relative w-full py-4 rounded-2xl font-black text-base sm:text-lg uppercase tracking-wider cursor-pointer active:scale-[0.97] transition-transform shadow-2xl"
+              disabled={isLocked}
+              onClick={() => {
+                if (isLocked) return;
+                onRace();
+              }}
+              className={`touch-btn relative w-full py-4 rounded-2xl font-black text-base sm:text-lg uppercase tracking-wider transition-transform shadow-2xl ${
+                isLocked ? 'opacity-65 cursor-wait pointer-events-none' : 'cursor-pointer active:scale-[0.97]'
+              }`}
               style={{
                 backgroundColor: theme.accent,
                 color: theme.accentText,
@@ -487,25 +532,42 @@ export function CareerHub({
               🏊‍♂️ DIVE IN — SWIM {currentMeet.shortName.toUpperCase()}
             </button>
 
-            <button
-              type="button"
-              onClick={() => setShowEventSheet(true)}
-              className="touch-btn inline-flex items-center gap-1 px-3 py-1 rounded-full bg-black/35 border border-white/25 text-[11px] font-black uppercase text-white/90 cursor-pointer"
-            >
-              Swap Event ({currentEvent.shortLabel}) ▾
-            </button>
+            {isOlympicLocked ? (
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/35 border border-white/20 text-[11px] font-black uppercase text-white/75">
+                🔒 Locked Event: {currentEvent.shortLabel}
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={isLocked}
+                onClick={() => {
+                  if (isLocked) return;
+                  setShowEventSheet(true);
+                }}
+                className={`touch-btn inline-flex items-center gap-1 px-3 py-1 rounded-full bg-black/35 border border-white/25 text-[11px] font-black uppercase text-white/90 ${
+                  isLocked ? 'opacity-40 pointer-events-none' : 'cursor-pointer'
+                }`}
+              >
+                Swap Event ({currentEvent.shortLabel}) ▾
+              </button>
+            )}
           </section>
         )}
       </div>
 
       {/* Compact 1-Tap Event Picker Sheet */}
-      {showEventSheet && (
+      {showEventSheet && !isOlympicLocked && !isLocked && (
         <div
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-3"
           onClick={() => setShowEventSheet(false)}
         >
           <div
-            className="w-full max-w-md rounded-2xl border-2 p-4 space-y-2.5 shadow-2xl"
+            ref={eventSheetRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Pick Your Event"
+            className="w-full max-w-md rounded-2xl border-2 p-4 space-y-2.5 shadow-2xl outline-none"
             style={{ backgroundColor: theme.bgDark, borderColor: theme.accent }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -528,7 +590,7 @@ export function CareerHub({
             <div className="grid grid-cols-1 gap-2">
               {PLAYABLE_EVENT_ORDER.map((evId) => {
                 const ev = PLAYABLE_EVENTS[evId];
-                const active = career.primaryEvent === evId;
+                const active = activeEventId === evId;
                 const proj = computeProjectedCourseTime(
                   career,
                   evId,

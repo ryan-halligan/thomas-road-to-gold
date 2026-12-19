@@ -6,6 +6,7 @@ interface GearLockerModalProps {
   unlockedGear: GearId[];
   equippedSuitId: GearId;
   theme: StageTheme;
+  isCareerComplete?: boolean;
   onEquipSuit: (suitId: GearId) => void;
   onClose: () => void;
 }
@@ -14,9 +15,16 @@ export function GearLockerModal({
   unlockedGear,
   equippedSuitId,
   theme,
+  isCareerComplete = false,
   onEquipSuit,
   onClose,
 }: GearLockerModalProps) {
+  // Pin the currently equipped suit right at the top (W17)
+  const orderedGear = [...GEAR_ITEMS].sort((a, b) => {
+    const aEq = a.slot === 'suit' && a.id === equippedSuitId ? 0 : 1;
+    const bEq = b.slot === 'suit' && b.id === equippedSuitId ? 0 : 1;
+    return aEq - bEq;
+  });
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 backdrop-blur-sm p-3 sm:p-5"
@@ -54,7 +62,7 @@ export function GearLockerModal({
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-2">
-          {GEAR_ITEMS.map((item) => {
+          {orderedGear.map((item) => {
             const unlocked = unlockedGear.includes(item.id);
             const isSuit = item.slot === 'suit';
             const equipped = isSuit ? equippedSuitId === item.id : unlocked;
@@ -84,7 +92,7 @@ export function GearLockerModal({
                     {item.bonusLabel}
                   </div>
                   <div className="text-[10px] text-white/60 mt-0.5">
-                    {unlocked ? (isSuit ? 'Unlocked' : 'Auto-Active Passive') : `Unlock: ${item.unlockCondition}`}
+                    {unlocked ? (isSuit ? (equipped ? 'Currently Equipped' : 'Unlocked') : 'Always On') : `Unlock: ${item.unlockCondition}`}
                   </div>
                 </div>
 
@@ -109,7 +117,7 @@ export function GearLockerModal({
 
                 {unlocked && !isSuit && (
                   <span className="shrink-0 px-2 py-1 rounded-full bg-emerald-500/25 text-emerald-300 border border-emerald-400/50 text-[9px] font-black uppercase">
-                    Active
+                    Always On
                   </span>
                 )}
 
@@ -126,7 +134,7 @@ export function GearLockerModal({
             className="touch-btn w-full py-2.5 rounded-xl font-black text-sm uppercase tracking-wider cursor-pointer active:scale-[0.98]"
             style={{ backgroundColor: theme.accent, color: theme.accentText }}
           >
-            Back to Hub
+            {isCareerComplete ? 'Done' : 'Back to Hub'}
           </button>
         </div>
       </div>

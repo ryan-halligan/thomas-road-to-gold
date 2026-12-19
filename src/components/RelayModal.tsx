@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { swimAudio } from '../engine/audio';
 import {
   createRaceState,
   formatSwimTime,
+  getPlayerSwimmer,
   type RaceConfig,
   type RaceResult,
   type RaceState,
@@ -10,12 +11,23 @@ import {
 import type { StageTheme } from '../theme/stageTheme';
 import { PoolCanvas } from './PoolCanvas';
 
+export const RELAY_MAX_CHEERS = 20;
+export const RELAY_CHEER_DROP_PER_TAP = 0.045;
+export const RELAY_MAX_CHEER_DROP = RELAY_MAX_CHEERS * RELAY_CHEER_DROP_PER_TAP; // 0.90s
+const FAST_FORWARD_RATE = 18; // 18x real-time: ~54s leg plays in ~3.0s
+
 export interface RelayLegDef {
   strokeLabel: string;
   ourName: string;
   ourSplitTargetSec: number;
   rivalName: string;
   rivalSplitTargetSec: number;
+}
+
+export interface RelayRivalTeamTotal {
+  team: string;
+  label: string;
+  totalSec: number;
 }
 
 export interface RelaySpec {
@@ -27,40 +39,52 @@ export interface RelaySpec {
   course: 'SCY' | 'LCM';
   leadoffConfig: RaceConfig;
   legs2to4: [RelayLegDef, RelayLegDef, RelayLegDef];
+  /** Full fixed field of rival team total times for accurate 6- or 8-team scoring */
+  rivalTeamTotals?: RelayRivalTeamTotal[];
 }
 
 export interface RelayOutcome {
   won: boolean;
   ourTotalSec: number;
   rivalTotalSec: number;
-  rank: number; // 1 = Gold/Win, 2 = Silver/Runner-up, 3 = Bronze
+  rank: number; // 1..6 (Dynamo) or 1..8 (Olympic)
+  fieldSize: number;
   splits: { leg: number; stroke: string; name: string; splitSec: number }[];
   cheers: number;
+  standings: { team: string; totalSec: number; isUs: boolean; rank: number }[];
 }
 
-/** Pure helper so headless verification can also simulate Legs 2–4 cleanly */
+/**
+ * Pure helper shared by the live Fast-Forward watch loop and headless regression tests.
+ * When `frozenLegSplits` is provided (from the live cumulative clock), those exact wall-touch
+ * splits are used so printed splits and animated progress bars are 100% unified.
+ */
 export function simulateRelayLegs2to4(
   spec: RelaySpec,
   leadoffOurSec: number,
   leadoffRivalSec: number,
-  cheers: number
+  cheers: number,
+  frozenLegSplits?: [number, number, number]
 ): RelayOutcome {
-  // Each cheer shaves a tiny realistic adrenaline burst (capped cleanly!)
-  const cheerDropTotal = Math.min(0.95, cheers * 0.045);
+  const cappedCheers = Math.max(0, Math.min(RELAY_MAX_CHEERS, cheers));
+  const cheerDropTotal = Math.min(RELAY_MAX_CHEER_DROP, cappedCheers * RELAY_CHEER_DROP_PER_TAP);
+  const leg1 = Number(leadoffOurSec.toFixed(2));
+
   const splits: RelayOutcome['splits'] = [
     {
       leg: 1,
       stroke: 'BACK',
       name: 'Thomas Halligan',
-      splitSec: Number(leadoffOurSec.toFixed(2)),
+      splitSec: leg1,
     },
   ];
-  let ourSum = leadoffOurSec;
-  let rivalSum = leadoffRivalSec;
+  let ourSum = leg1;
+  let rivalSum = Number(leadoffRivalSec.toFixed(2));
 
   spec.legs2to4.forEach((leg, i) => {
-    const legDrop = cheerDropTotal / 3;
-    const ourSplit = Number(Math.max(40, leg.ourSplitTargetSec - legDrop).toFixed(2));
+    const ourSplit = frozenLegSplits
+      ? Number(frozenLegSplits[i].toFixed(2))
+      : Number(Math.max(40, leg.ourSplitTargetSec - cheerDropTotal / 3).toFixed(2));
     ourSum += ourSplit;
     rivalSum += leg.rivalSplitTargetSec;
     splits.push({
@@ -73,16 +97,49 @@ export function simulateRelayLegs2to4(
 
   ourSum = Number(ourSum.toFixed(2));
   rivalSum = Number(rivalSum.toFixed(2));
-  const diff = ourSum - rivalSum;
-  const rank = diff <= 0 ? 1 : diff <= 0.65 ? 2 : 3;
+
+  // Build real multi-team standings (6 teams Dynamo / 8 nations Olympic)
+  const rawField: { team: string; totalSec: number; isUs: boolean }[] = [
+    { team: spec.ourTeam, totalSec: ourSum, isUs: true },
+  ];
+
+  if (spec.rivalTeamTotals && spec.rivalTeamTotals.length > 0) {
+    spec.rivalTeamTotals.forEach((r) => {
+      rawField.push({ team: r.team, totalSec: Number(r.totalSec.toFixed(2)), isUs: false });
+    });
+    // Keep main rival synchronized with actual simulated leadoff + legs 2..4 if present
+    const mainRivalEntry = rawField.find((e) => !e.isUs && e.team === spec.rivalTeam);
+    if (mainRivalEntry) {
+      mainRivalEntry.totalSec = rivalSum;
+    }
+  } else {
+    rawField.push({ team: spec.rivalTeam, totalSec: rivalSum, isUs: false });
+  }
+
+  rawField.sort((a, b) => {
+    if (Math.abs(a.totalSec - b.totalSec) < 0.005) {
+      return a.isUs ? -1 : 1;
+    }
+    return a.totalSec - b.totalSec;
+  });
+
+  const standings = rawField.map((entry, idx) => ({
+    ...entry,
+    rank: idx + 1,
+  }));
+
+  const ourStanding = standings.find((s) => s.isUs)!;
+  const fieldSize = standings.length;
 
   return {
-    won: diff <= 0,
+    won: ourStanding.rank === 1,
     ourTotalSec: ourSum,
     rivalTotalSec: rivalSum,
-    rank,
+    rank: ourStanding.rank,
+    fieldSize,
     splits,
-    cheers,
+    cheers: cappedCheers,
+    standings,
   };
 }
 
@@ -94,106 +151,279 @@ interface RelayModalProps {
 
 export function RelayModal({ spec, theme, onComplete }: RelayModalProps) {
   const [phase, setPhase] = useState<'leadoff' | 'watch' | 'done'>('leadoff');
-  const [leadoffOur, setLeadoffOur] = useState(54.9);
-  const [leadoffRival, setLeadoffRival] = useState(55.2);
+  const [leadoffOur, setLeadoffOur] = useState(spec.leadoffConfig.playerTargetTimeSec);
+  const [leadoffRival, setLeadoffRival] = useState(spec.leadoffConfig.playerTargetTimeSec + 0.12);
   const [raceVersion, setRaceVersion] = useState(0);
-  const raceStateRef = useRef<RaceState>(createRaceState(spec.leadoffConfig));
+  const [continueUnlocked, setContinueUnlocked] = useState(false);
 
-  // Broadcast watch simulation state (Legs 2–4 at 2.2x speed!)
-  const [watchLegIdx, setWatchLegIdx] = useState(0); // 0, 1, 2 for legs 2..4
+  // Freeze spec reference keyed by spec.id so parent re-renders never wipe active race or cheers (B04)
+  const specRef = useRef<RelaySpec>(spec);
+  const activeSpecIdRef = useRef<string>(spec.id);
+  const raceStateRef = useRef<RaceState>(createRaceState(spec.leadoffConfig));
+  const watchStartedRef = useRef(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  // Shared cumulative clock watch state (Legs 2–4 Fast-Forward)
+  const [watchClockSec, setWatchClockSec] = useState(0);
+  const [ourLegIdx, setOurLegIdx] = useState(0); // 0, 1, 2 for legs 2..4
+  const [rivalLegIdx, setRivalLegIdx] = useState(0);
   const [ourLegProg, setOurLegProg] = useState(0);
   const [rivalLegProg, setRivalLegProg] = useState(0);
+  const [frozenSplitsView, setFrozenSplitsView] = useState<(number | null)[]>([null, null, null]);
+  const [exchangeBanner, setExchangeBanner] = useState<string | null>(null);
   const [cheers, setCheers] = useState(0);
   const [cheerFlash, setCheerFlash] = useState(false);
   const [outcome, setOutcome] = useState<RelayOutcome | null>(null);
-  const cheersRef = useRef(0);
 
+  // Mutable refs for the RAF watch loop (never reset by React re-renders)
+  const cheersRef = useRef(0);
+  const legCheerDropsRef = useRef<[number, number, number]>([0, 0, 0]);
+  const ourActiveLegRef = useRef(0);
+  const watchActiveRef = useRef(false);
+
+  // Only reset when the relay identity itself changes (NOT on parent object identity changes!)
   useEffect(() => {
-    raceStateRef.current = createRaceState(spec.leadoffConfig);
-    setRaceVersion((v) => v + 1);
+    if (activeSpecIdRef.current !== spec.id) {
+      activeSpecIdRef.current = spec.id;
+      specRef.current = spec;
+      watchStartedRef.current = false;
+      raceStateRef.current = createRaceState(spec.leadoffConfig);
+      setPhase('leadoff');
+      setOutcome(null);
+      setRaceVersion((v) => v + 1);
+    }
   }, [spec]);
 
-  const handleLeadoffFinish = (state: RaceState) => {
+  const handleRetryLeg = useCallback(() => {
+    swimAudio.unlock();
+    watchStartedRef.current = false;
+    watchActiveRef.current = false;
+    cheersRef.current = 0;
+    legCheerDropsRef.current = [0, 0, 0];
+    ourActiveLegRef.current = 0;
+    raceStateRef.current = createRaceState(specRef.current.leadoffConfig);
+    setCheers(0);
+    setFrozenSplitsView([null, null, null]);
+    setOutcome(null);
+    setPhase('leadoff');
+    setRaceVersion((v) => v + 1);
+  }, []);
+
+  const handleLeadoffFinish = useCallback((state: RaceState) => {
+    // Idempotent guard: transition from leadoff → watch EXACTLY once (B02)
+    if (watchStartedRef.current) return;
+    watchStartedRef.current = true;
+
+    const currentSpec = specRef.current;
     const res: RaceResult | null = state.result;
-    const ourT = res?.officialTimeSec ?? spec.leadoffConfig.playerTargetTimeSec;
-    const rivalT = res?.mainRivalTimeSec ?? ourT + 0.1;
+    const playerSw = getPlayerSwimmer(state);
+    const fallbackOur =
+      playerSw && playerSw.finishOfficialTimeSec !== null
+        ? playerSw.finishOfficialTimeSec
+        : currentSpec.leadoffConfig.playerTargetTimeSec;
+    const ourT = Number((res?.officialTimeSec ?? fallbackOur).toFixed(2));
+    const rivalT = Number((res?.mainRivalTimeSec ?? ourT + 0.1).toFixed(2));
+
     setLeadoffOur(ourT);
     setLeadoffRival(rivalT);
-    setPhase('watch');
-    setWatchLegIdx(0);
+    setWatchClockSec(Math.min(ourT, rivalT));
+    setOurLegIdx(0);
+    setRivalLegIdx(0);
     setOurLegProg(0);
     setRivalLegProg(0);
+    setFrozenSplitsView([null, null, null]);
+    setExchangeBanner(`EXCHANGE → ${currentSpec.legs2to4[0].ourName.toUpperCase()} (${currentSpec.legs2to4[0].strokeLabel})`);
     cheersRef.current = 0;
+    legCheerDropsRef.current = [0, 0, 0];
+    ourActiveLegRef.current = 0;
     setCheers(0);
-  };
+    setPhase('watch');
+  }, []);
 
-  // Animated 2.2x Broadcast Watch Loop for Legs 2–4
+  // Safety stall detector during leadoff (B02)
+  useEffect(() => {
+    if (phase !== 'leadoff') return;
+    let stuckMs = 0;
+    const timer = setInterval(() => {
+      if (watchStartedRef.current) return;
+      const st = raceStateRef.current;
+      const player = getPlayerSwimmer(st);
+      if (player && (player.finished || player.progress >= 0.998)) {
+        stuckMs += 250;
+        if (stuckMs >= 900) {
+          handleLeadoffFinish(st);
+        }
+      } else {
+        stuckMs = 0;
+      }
+    }, 250);
+    return () => clearInterval(timer);
+  }, [phase, handleLeadoffFinish]);
+
+  // Unified Cumulative-Clock Fast-Forward Watch Loop for Legs 2–4 (B21)
   useEffect(() => {
     if (phase !== 'watch') return;
+    watchActiveRef.current = true;
+    const currentSpec = specRef.current;
+
     let raf = 0;
     let last = performance.now();
-    let legIdx = 0;
-    let ourP = 0;
-    let rivP = 0;
 
-    // Slight initial progress offset reflecting Leg 1 lead/deficit!
-    const leadDiff = (leadoffRival - leadoffOur) * 0.04;
-    ourP = Math.max(0, Math.min(0.18, leadDiff));
-    rivP = Math.max(0, Math.min(0.18, -leadDiff));
+    // Shared cumulative race clock starting at the first exchange touch
+    let simTime = Math.min(leadoffOur, leadoffRival);
+
+    // Our team leg tracking
+    let oIdx = 0;
+    let oProg = 0; // 0..1 on leg oIdx
+    let oLegStart = leadoffOur;
+    let oDone = false;
+    const oFrozenSplits: (number | null)[] = [null, null, null];
+
+    // Rival team leg tracking
+    let rIdx = 0;
+    let rProg = 0;
+    let rLegStart = leadoffRival;
+    let rDone = false;
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
+      if (!watchActiveRef.current) return;
+      const realDt = Math.min(0.05, (now - last) / 1000);
       last = now;
+      const simDt = realDt * FAST_FORWARD_RATE;
+      simTime += simDt;
 
-      const leg = spec.legs2to4[legIdx];
-      // Visual ~2.2x broadcast pacing (~3.2s per leg)
-      const cheerBoost = 1 + Math.min(0.05, cheersRef.current * 0.004);
-      const ourSpeed = (1 / 3.1) * (leg.rivalSplitTargetSec / leg.ourSplitTargetSec) * cheerBoost;
-      const rivSpeed = 1 / 3.1;
+      // Advance our swimming leg once our exchange time has arrived
+      if (!oDone && simTime >= oLegStart) {
+        const leg = currentSpec.legs2to4[oIdx];
+        const prevElapsed = Math.max(0, simTime - simDt - oLegStart);
+        const dtForLeg = Math.min(simDt, simTime - oLegStart);
+        const effectiveSplit = Math.max(40, leg.ourSplitTargetSec - legCheerDropsRef.current[oIdx]);
 
-      ourP += ourSpeed * dt;
-      rivP += rivSpeed * dt;
+        // Advance progress deterministically using current leg's effective split
+        // Cheer boost applies ONLY to the currently swimming leg (oIdx)!
+        const nextProg = oProg + dtForLeg / effectiveSplit;
+        if (nextProg >= 1) {
+          const fracToWall = (1 - oProg) * effectiveSplit;
+          const exactWallTime = oLegStart + prevElapsed + fracToWall;
+          const frozenSplit = Number(Math.max(40, exactWallTime - oLegStart).toFixed(2));
+          oFrozenSplits[oIdx] = frozenSplit;
+          setFrozenSplitsView([...oFrozenSplits]);
 
-      if (Math.max(ourP, rivP) >= 1) {
-        if (legIdx < 2) {
-          legIdx += 1;
-          setWatchLegIdx(legIdx);
-          // Carry exchange gap smoothly to next diver!
-          const carry = (ourP - rivP) * 0.7;
-          ourP = Math.max(0, Math.min(0.16, carry));
-          rivP = Math.max(0, Math.min(0.16, -carry));
-          swimAudio.playSplash('power');
+          if (oIdx < 2) {
+            oLegStart = oLegStart + frozenSplit;
+            oIdx += 1;
+            ourActiveLegRef.current = oIdx;
+            // Carry fractional step after wall touch into next leg
+            const leftoverDt = Math.max(0, simTime - oLegStart);
+            const nextLegEff = Math.max(
+              40,
+              currentSpec.legs2to4[oIdx].ourSplitTargetSec - legCheerDropsRef.current[oIdx]
+            );
+            oProg = Math.min(0.99, leftoverDt / nextLegEff);
+            setOurLegIdx(oIdx);
+            const incoming = currentSpec.legs2to4[oIdx];
+            setExchangeBanner(`EXCHANGE → ${incoming.ourName.toUpperCase()} (${incoming.strokeLabel})`);
+            swimAudio.playSplash('power');
+          } else {
+            oProg = 1;
+            oDone = true;
+          }
         } else {
-          const finalOut = simulateRelayLegs2to4(
-            spec,
-            leadoffOur,
-            leadoffRival,
-            cheersRef.current
-          );
-          setOutcome(finalOut);
-          setPhase('done');
-          swimAudio.playFanfare(finalOut.won ? 'gold' : 'pr');
-          return;
+          oProg = nextProg;
         }
       }
 
-      setOurLegProg(Math.min(1, ourP));
-      setRivalLegProg(Math.min(1, rivP));
+      // Advance main rival swimming leg on the exact same shared clock
+      if (!rDone && simTime >= rLegStart) {
+        const leg = currentSpec.legs2to4[rIdx];
+        const dtForLeg = Math.min(simDt, simTime - rLegStart);
+        const nextProg = rProg + dtForLeg / leg.rivalSplitTargetSec;
+        if (nextProg >= 1) {
+          if (rIdx < 2) {
+            rLegStart += leg.rivalSplitTargetSec;
+            rIdx += 1;
+            const leftoverDt = Math.max(0, simTime - rLegStart);
+            rProg = Math.min(0.99, leftoverDt / currentSpec.legs2to4[rIdx].rivalSplitTargetSec);
+            setRivalLegIdx(rIdx);
+          } else {
+            rProg = 1;
+            rDone = true;
+          }
+        } else {
+          rProg = nextProg;
+        }
+      }
+
+      setWatchClockSec(simTime);
+      setOurLegProg(oDone ? 1 : Math.max(0, Math.min(1, oProg)));
+      setRivalLegProg(rDone ? 1 : Math.max(0, Math.min(1, rProg)));
+
+      if (oDone && rDone) {
+        watchActiveRef.current = false;
+        const finalizedSplits: [number, number, number] = [
+          oFrozenSplits[0] ?? currentSpec.legs2to4[0].ourSplitTargetSec,
+          oFrozenSplits[1] ?? currentSpec.legs2to4[1].ourSplitTargetSec,
+          oFrozenSplits[2] ?? currentSpec.legs2to4[2].ourSplitTargetSec,
+        ];
+        const finalOut = simulateRelayLegs2to4(
+          currentSpec,
+          leadoffOur,
+          leadoffRival,
+          cheersRef.current,
+          finalizedSplits
+        );
+        setOutcome(finalOut);
+        setPhase('done');
+        swimAudio.playFanfare(finalOut.won ? 'gold' : finalOut.rank <= 3 ? 'pr' : 'cut');
+        return;
+      }
+
       raf = requestAnimationFrame(tick);
     };
 
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [phase, spec, leadoffOur, leadoffRival]);
+    return () => {
+      watchActiveRef.current = false;
+      cancelAnimationFrame(raf);
+    };
+  }, [phase, leadoffOur, leadoffRival]);
+
+  // Focus watch/done card and enforce 450ms accidental-tap lock on Continue (B08/B23)
+  useEffect(() => {
+    if (phase === 'watch' || phase === 'done') {
+      containerRef.current?.focus();
+    }
+    if (phase !== 'done') {
+      setContinueUnlocked(false);
+      return;
+    }
+    setContinueUnlocked(false);
+    const t = setTimeout(() => setContinueUnlocked(true), 450);
+    return () => clearTimeout(t);
+  }, [phase]);
 
   const handleCheer = () => {
+    if (cheersRef.current >= RELAY_MAX_CHEERS) return;
     swimAudio.unlock();
     swimAudio.playCheer();
     cheersRef.current += 1;
+    // Apply boost ONLY to the currently swimming leg (B21)
+    const activeIdx = ourActiveLegRef.current;
+    legCheerDropsRef.current[activeIdx] = Math.min(
+      RELAY_MAX_CHEER_DROP,
+      legCheerDropsRef.current[activeIdx] + RELAY_CHEER_DROP_PER_TAP
+    );
     setCheers(cheersRef.current);
     setCheerFlash(true);
-    setTimeout(() => setCheerFlash(false), 180);
+    setTimeout(() => setCheerFlash(false), 160);
   };
+
+  const handleFinishContinue = () => {
+    if (!continueUnlocked || !outcome) return;
+    onComplete(outcome);
+  };
+
+  const activeSpec = specRef.current;
 
   if (phase === 'leadoff') {
     return (
@@ -202,21 +432,31 @@ export function RelayModal({ spec, theme, onComplete }: RelayModalProps) {
         style={{ backgroundColor: theme.bgDark }}
       >
         <div
-          className="safe-top shrink-0 px-4 py-2 border-b text-center"
+          className="safe-top shrink-0 px-3 sm:px-4 py-2 border-b flex items-center justify-between gap-2"
           style={{
             background: `linear-gradient(90deg, ${theme.primaryDark}, ${theme.primary})`,
             borderColor: theme.border,
           }}
         >
-          <div
-            className="text-[10px] font-black uppercase tracking-[0.22em]"
-            style={{ color: theme.accent }}
+          <div className="w-16 shrink-0" />
+          <div className="text-center min-w-0 flex-1">
+            <div
+              className="text-[10px] font-black uppercase tracking-[0.2em] truncate"
+              style={{ color: theme.accent }}
+            >
+              RELAY LEG 1/4 • BACKSTROKE LEADOFF
+            </div>
+            <div className="text-xs sm:text-base font-black text-white truncate">
+              {activeSpec.title}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleRetryLeg}
+            className="touch-btn shrink-0 px-2.5 py-1 rounded-lg bg-black/40 border border-white/25 text-[10px] font-black uppercase tracking-wider text-white/90 hover:bg-black/60 cursor-pointer"
           >
-            RELAY LEG 1/4 • BACKSTROKE LEADOFF
-          </div>
-          <div className="text-sm sm:text-base font-black text-white">
-            {spec.title}
-          </div>
+            Retry Leg
+          </button>
         </div>
 
         <main className="flex-1 min-h-0 max-w-4xl w-full mx-auto px-2.5 sm:px-5 pt-2 flex flex-col">
@@ -231,95 +471,215 @@ export function RelayModal({ spec, theme, onComplete }: RelayModalProps) {
     );
   }
 
-  const activeLeg = spec.legs2to4[watchLegIdx] ?? spec.legs2to4[2];
+  // Auto-clear incoming swimmer exchange banner after 1.15s (W01)
+  useEffect(() => {
+    if (!exchangeBanner) return;
+    const t = setTimeout(() => setExchangeBanner(null), 1150);
+    return () => clearTimeout(t);
+  }, [exchangeBanner]);
+
+  const ourActiveLeg = activeSpec.legs2to4[ourLegIdx] ?? activeSpec.legs2to4[2];
+  const rivalActiveLeg = activeSpec.legs2to4[rivalLegIdx] ?? activeSpec.legs2to4[2];
+  const cheerCapped = cheers >= RELAY_MAX_CHEERS;
+
+  // Live running gap between our team and rival team on the shared cumulative clock (W01)
+  const ourTotalProg = 1 + ourLegIdx + ourLegProg;
+  const rivalTotalProg = 1 + rivalLegIdx + rivalLegProg;
+  const liveGapSec = Number(
+    ((ourTotalProg - rivalTotalProg) * 53 + (leadoffRival - leadoffOur) * 0.25).toFixed(2)
+  );
+  const gapLabel =
+    Math.abs(liveGapSec) < 0.02
+      ? 'DEAD EVEN'
+      : liveGapSec > 0
+        ? `+${liveGapSec.toFixed(2)}s AHEAD`
+        : `${liveGapSec.toFixed(2)}s BEHIND`;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 safe-top safe-bottom stadium-stripes"
+      ref={containerRef}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-label={activeSpec.title}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 safe-top safe-bottom stadium-stripes outline-none overflow-y-auto"
       style={{
         background: `radial-gradient(circle at 50% 25%, ${theme.primary}, ${theme.primaryDark} 60%, ${theme.bgDark} 94%)`,
       }}
     >
       <div
-        className="w-full max-w-md rounded-3xl border-2 p-5 shadow-2xl space-y-4"
+        className="w-full max-w-md rounded-3xl border-2 p-5 shadow-2xl space-y-4 my-auto"
         style={{ backgroundColor: theme.bgDark, borderColor: theme.accent }}
       >
         <div className="text-center">
-          <div
-            className="text-[10px] font-black uppercase tracking-[0.22em]"
-            style={{ color: theme.accent }}
-          >
-            {phase === 'watch'
-              ? `LIVE RELAY • LEG ${watchLegIdx + 2}/4 (${activeLeg.strokeLabel})`
-              : `OFFICIAL RELAY RESULT (${spec.course})`}
+          <div className="flex items-center justify-center gap-2 mb-1">
+            {phase === 'watch' && (
+              <span className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/60 text-amber-200 text-[9px] font-black uppercase tracking-widest">
+                Fast-Forward
+              </span>
+            )}
+            <span
+              className="text-[10px] font-black uppercase tracking-[0.2em]"
+              style={{ color: theme.accent }}
+            >
+              {phase === 'watch'
+                ? `LEG ${ourLegIdx + 2}/4 • ${ourActiveLeg.strokeLabel}`
+                : `OFFICIAL RELAY RESULT (${activeSpec.course})`}
+            </span>
           </div>
           <h2 className="text-xl sm:text-2xl font-black text-white mt-0.5">
-            {spec.title}
+            {activeSpec.title}
           </h2>
-          <p className="text-xs text-white/75 mt-0.5">{spec.subtitle}</p>
+          <p className="text-xs text-white/75 mt-0.5">{activeSpec.subtitle}</p>
         </div>
 
         {phase === 'watch' && (
           <>
             <div className="space-y-3 rounded-2xl border border-white/15 p-3.5 bg-black/35">
+              {/* Shared Cumulative Clock */}
+              <div className="text-center">
+                <div className="text-[9px] font-black uppercase tracking-[0.2em] text-white/55">
+                  Cumulative Race Clock
+                </div>
+                <div
+                  className="omega-digits text-2xl font-black leading-tight"
+                  style={{ color: theme.accent }}
+                >
+                  {formatSwimTime(watchClockSec)}
+                </div>
+              </div>
+
+              {/* Incoming Swimmer Exchange Banner (W01) */}
+              {exchangeBanner && (
+                <div
+                  className="px-2.5 py-1 rounded-xl border text-center text-[10px] font-black uppercase tracking-wider animate-pulse"
+                  style={{
+                    backgroundColor: `${theme.accent}24`,
+                    borderColor: theme.accent,
+                    color: theme.accent,
+                  }}
+                >
+                  {exchangeBanner}
+                </div>
+              )}
+
               {/* Our Team Bar */}
               <div className="space-y-1">
                 <div className="flex justify-between text-xs font-black">
                   <span style={{ color: theme.accent }}>
-                    {activeLeg.ourName} ({spec.ourTeam})
+                    {ourActiveLeg.ourName} ({activeSpec.ourTeam})
                   </span>
                   <span className="omega-digits text-white/80">
-                    {activeLeg.strokeLabel}
+                    {ourActiveLeg.strokeLabel}
                   </span>
                 </div>
                 <div className="h-5 rounded-full bg-white/10 overflow-hidden border border-white/20 p-0.5">
                   <div
                     className="h-full rounded-full transition-[width] duration-75"
                     style={{
-                      width: `${Math.max(5, ourLegProg * 100)}%`,
+                      width: `${Math.max(4, ourLegProg * 100)}%`,
                       background: `linear-gradient(90deg, ${theme.primary}, ${theme.accent})`,
                     }}
                   />
                 </div>
               </div>
 
+              {/* Live Running Gap Pill (W01) */}
+              <div className="flex items-center justify-center">
+                <span
+                  className={`omega-digits px-2.5 py-0.5 rounded-full text-[10px] font-black border ${
+                    liveGapSec > 0.01
+                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                      : liveGapSec < -0.01
+                        ? 'bg-rose-500/20 border-rose-400/50 text-rose-200'
+                        : 'bg-white/10 border-white/25 text-white/85'
+                  }`}
+                >
+                  {gapLabel}
+                </span>
+              </div>
+
               {/* Rival Team Bar */}
               <div className="space-y-1">
                 <div className="flex justify-between text-xs font-bold text-red-200">
                   <span>
-                    {activeLeg.rivalName} ({spec.rivalTeam})
+                    {rivalActiveLeg.rivalName} ({activeSpec.rivalTeam})
                   </span>
                   <span className="omega-digits text-white/60">
-                    {activeLeg.strokeLabel}
+                    {rivalActiveLeg.strokeLabel}
                   </span>
                 </div>
                 <div className="h-4 rounded-full bg-white/10 overflow-hidden border border-white/15 p-0.5">
                   <div
                     className="h-full rounded-full transition-[width] duration-75 bg-gradient-to-r from-red-700 to-rose-400"
-                    style={{ width: `${Math.max(5, rivalLegProg * 100)}%` }}
+                    style={{ width: `${Math.max(4, rivalLegProg * 100)}%` }}
                   />
                 </div>
               </div>
 
-              <div className="text-[11px] font-bold text-center text-white/70 omega-digits pt-1">
-                Leadoff: {spec.ourTeam} {formatSwimTime(leadoffOur)} vs{' '}
-                {spec.rivalTeam} {formatSwimTime(leadoffRival)}
+              {/* Frozen splits strip as each leg touches the wall */}
+              <div className="grid grid-cols-4 gap-1 pt-1 text-center text-[10px]">
+                <div className="rounded-lg bg-white/10 py-1 px-1">
+                  <div className="text-white/55 font-bold">BK</div>
+                  <div className="omega-digits font-black text-white">
+                    {formatSwimTime(leadoffOur)}
+                  </div>
+                </div>
+                {activeSpec.legs2to4.map((leg, i) => (
+                  <div key={leg.strokeLabel} className="rounded-lg bg-white/10 py-1 px-1">
+                    <div className="text-white/55 font-bold">{leg.strokeLabel.slice(0, 2)}</div>
+                    <div className="omega-digits font-black text-white">
+                      {frozenSplitsView[i] !== null
+                        ? formatSwimTime(frozenSplitsView[i]!)
+                        : '—'}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {/* Visible Cheer Boost Meter (W01) */}
+              <div className="space-y-1 pt-0.5">
+                <div className="flex justify-between text-[9px] font-black uppercase tracking-wider text-white/65">
+                  <span>Cheer Boost Meter</span>
+                  <span className="omega-digits" style={{ color: cheerCapped ? '#FACC15' : theme.accent }}>
+                    {cheers}/{RELAY_MAX_CHEERS}
+                  </span>
+                </div>
+                <div className="h-2.5 rounded-full bg-black/55 border border-white/15 overflow-hidden p-0.5">
+                  <div
+                    className="h-full rounded-full transition-[width] duration-100"
+                    style={{
+                      width: `${Math.max(3, (cheers / RELAY_MAX_CHEERS) * 100)}%`,
+                      background: cheerCapped
+                        ? 'linear-gradient(90deg, #F59E0B, #FDE047)'
+                        : `linear-gradient(90deg, ${theme.primary}, ${theme.accent})`,
+                    }}
+                  />
+                </div>
               </div>
             </div>
 
             <button
               type="button"
               onClick={handleCheer}
-              className={`touch-btn w-full py-4 rounded-2xl font-black text-base uppercase tracking-wider cursor-pointer transition-transform ${
-                cheerFlash ? 'scale-95 brightness-125' : ''
-              }`}
+              disabled={cheerCapped}
+              className={`touch-btn w-full py-4 rounded-2xl font-black text-sm sm:text-base uppercase tracking-wider transition-transform ${
+                cheerCapped
+                  ? 'opacity-90 cursor-not-allowed'
+                  : 'cursor-pointer'
+              } ${cheerFlash ? 'scale-95 brightness-125' : ''}`}
               style={{
-                backgroundColor: theme.accent,
-                color: theme.accentText,
-                boxShadow: `0 0 28px ${theme.accent}66`,
+                backgroundColor: cheerCapped ? '#FACC15' : theme.accent,
+                color: cheerCapped ? '#0F172A' : theme.accentText,
+                boxShadow: cheerCapped
+                  ? '0 0 24px rgba(250,204,21,0.65)'
+                  : `0 0 28px ${theme.accent}66`,
               }}
             >
-              📣 TAP TO CHEER TEAM! ({cheers})
+              {cheerCapped
+                ? activeSpec.id === 'dynamo-400mr'
+                  ? '🔥 MAX BOOST! BRING IT HOME, KING!'
+                  : `🔥 MAX BOOST! BRING IT HOME, ${activeSpec.legs2to4[2].ourName.split(' ')[0].toUpperCase()}!`
+                : `📣 CHEER ${ourActiveLeg.ourName.split(' ')[0].toUpperCase()}! (${cheers}/${RELAY_MAX_CHEERS})`}
             </button>
           </>
         )}
@@ -330,23 +690,27 @@ export function RelayModal({ spec, theme, onComplete }: RelayModalProps) {
               className={`rounded-2xl border-2 p-3 text-center ${
                 outcome.won
                   ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
-                  : 'bg-rose-950/50 border-rose-400/60 text-rose-200'
+                  : outcome.rank <= 3 && activeSpec.id === 'olympic-4x100mr'
+                    ? 'bg-amber-500/20 border-amber-300 text-amber-100'
+                    : 'bg-rose-950/50 border-rose-400/60 text-rose-200'
               }`}
             >
               <div className="text-lg font-black">
                 {outcome.won
-                  ? spec.id === 'olympic-4x100mr'
+                  ? activeSpec.id === 'olympic-4x100mr'
                     ? '🥇 OLYMPIC RELAY GOLD!!'
-                    : `🔥 BEAT ${spec.rivalTeam.toUpperCase()}!!`
-                  : spec.id === 'olympic-4x100mr'
+                    : `🔥 BEAT ${activeSpec.rivalTeam.toUpperCase()}!!`
+                  : activeSpec.id === 'olympic-4x100mr'
                     ? outcome.rank === 2
                       ? '🥈 OLYMPIC RELAY SILVER!'
-                      : '🥉 OLYMPIC RELAY BRONZE!'
-                    : `CLOSE FINISH (#${outcome.rank})`}
+                      : outcome.rank === 3
+                        ? '🥉 OLYMPIC RELAY BRONZE!'
+                        : `#${outcome.rank} PLACE OF ${outcome.fieldSize} NATIONS`
+                    : `FINISHED #${outcome.rank} OF ${outcome.fieldSize}`}
               </div>
               <div className="omega-digits text-sm font-black mt-1 text-white">
-                {spec.ourTeam} {formatSwimTime(outcome.ourTotalSec)} vs{' '}
-                {spec.rivalTeam} {formatSwimTime(outcome.rivalTotalSec)}
+                {activeSpec.ourTeam} {formatSwimTime(outcome.ourTotalSec)} vs{' '}
+                {activeSpec.rivalTeam} {formatSwimTime(outcome.rivalTotalSec)}
               </div>
             </div>
 
@@ -372,10 +736,35 @@ export function RelayModal({ spec, theme, onComplete }: RelayModalProps) {
               ))}
             </div>
 
+            {outcome.standings.length > 2 && (
+              <div className="rounded-2xl border border-white/15 p-2.5 bg-black/25 space-y-1 max-h-36 overflow-y-auto">
+                <div className="text-[9px] font-black uppercase tracking-[0.18em] text-white/55 px-1">
+                  Final Field ({outcome.fieldSize} Teams)
+                </div>
+                {outcome.standings.map((row) => (
+                  <div
+                    key={`${row.rank}-${row.team}`}
+                    className={`flex items-center justify-between px-2 py-0.5 rounded-lg text-[11px] ${
+                      row.isUs ? 'bg-white/15 font-black text-white' : 'text-white/75 font-semibold'
+                    }`}
+                  >
+                    <span>
+                      #{row.rank} {row.team}
+                      {row.isUs ? ' (YOU)' : ''}
+                    </span>
+                    <span className="omega-digits">{formatSwimTime(row.totalSec)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
             <button
               type="button"
-              onClick={() => onComplete(outcome)}
-              className="touch-btn w-full py-3.5 rounded-2xl font-black text-base uppercase tracking-wider cursor-pointer active:scale-[0.98]"
+              onClick={handleFinishContinue}
+              disabled={!continueUnlocked}
+              className={`touch-btn w-full py-3.5 rounded-2xl font-black text-base uppercase tracking-wider transition-all ${
+                continueUnlocked ? 'cursor-pointer active:scale-[0.98]' : 'opacity-65 cursor-wait'
+              }`}
               style={{ backgroundColor: theme.accent, color: theme.accentText }}
             >
               Continue →

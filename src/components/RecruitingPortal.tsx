@@ -10,10 +10,12 @@ import { PortraitAvatar } from './PortraitAvatar';
 interface RecruitingPortalProps {
   powerPts: number;
   gpa: number;
+  visitedCollegeIds: string[];
+  onTakeVisit: (collegeId: string) => void;
   onCommit: (collegeId: string, officialVisitsTaken: number) => void;
 }
 
-type FilterKey = 'all' | 'offered' | 'SEC' | 'ACC' | 'Big Ten' | 'MAC';
+type FilterKey = string;
 
 const COACH_PITCHES: Record<string, string> = {
   texas: 'Bob Bowman @ Texas: "We’ll make your 15m underwaters unstoppable."',
@@ -48,12 +50,21 @@ const CONFETTI_COLORS = ['#FFD700', '#FFFFFF', '#38BDF8', '#4ADE80', '#FB7185', 
 export function RecruitingPortal({
   powerPts,
   gpa,
+  visitedCollegeIds,
+  onTakeVisit,
   onCommit,
 }: RecruitingPortalProps) {
   const [filter, setFilter] = useState<FilterKey>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [visitedIds, setVisitedIds] = useState<string[]>([]);
+  const visitedIds = visitedCollegeIds;
   const [signingCollege, setSigningCollege] = useState<CollegeDef | null>(null);
+  const [confirmCollege, setConfirmCollege] = useState<CollegeDef | null>(null);
+
+  // Dynamic conference tabs straight from colleges.ts so Big 12 (ASU) & MAC are always reachable (W11)
+  const conferenceTabs = useMemo(
+    () => Array.from(new Set(TOP_25_COLLEGES.map((c) => c.conference))),
+    []
+  );
 
   const offeredCount = useMemo(
     () =>
@@ -75,23 +86,21 @@ export function RecruitingPortal({
   );
 
   const handleTakeVisit = (collegeId: string) => {
+    if (visitedIds.includes(collegeId) || visitedIds.length >= 3) return;
     swimAudio.unlock();
     swimAudio.playGoodTurn();
-    setVisitedIds((prev) =>
-      prev.includes(collegeId) || prev.length >= 3 ? prev : [...prev, collegeId]
-    );
+    onTakeVisit(collegeId);
   };
 
   const handleSignNLI = (college: CollegeDef) => {
+    setConfirmCollege(null);
     swimAudio.unlock();
     swimAudio.playFanfare('gold');
+    // Hold the National Signing Day confetti card until Thomas taps Continue to Campus (W12)
     setSigningCollege(college);
-    setTimeout(() => {
-      onCommit(college.id, visitedIds.length);
-    }, 1550);
   };
 
-  // National Signing Day Confetti Reveal!
+  // National Signing Day Confetti Reveal (held so Thomas can screenshot it! — W12)
   if (signingCollege) {
     return (
       <div
@@ -100,27 +109,27 @@ export function RecruitingPortal({
           background: `radial-gradient(circle at 50% 35%, ${signingCollege.theme.primary}, ${signingCollege.theme.primaryDark} 58%, ${signingCollege.theme.bgDark} 94%)`,
         }}
       >
-        {/* Confetti burst */}
-        <div className="pointer-events-none fixed inset-0 overflow-hidden">
-          {Array.from({ length: 36 }).map((_, i) => (
+        {/* Confetti burst behind portrait & text */}
+        <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
+          {Array.from({ length: 40 }).map((_, i) => (
             <span
               key={i}
               className="absolute top-0 w-2.5 h-4 rounded-sm animate-bounce"
               style={{
-                left: `${(i * 2.85) % 100}%`,
-                top: `${(i * 7.3) % 85}%`,
+                left: `${(i * 2.55) % 100}%`,
+                top: `${(i * 7.3) % 88}%`,
                 backgroundColor: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
                 transform: `rotate(${(i * 37) % 360}deg)`,
                 animationDuration: `${0.7 + (i % 5) * 0.22}s`,
-                opacity: 0.9,
+                opacity: 0.78,
               }}
             />
           ))}
         </div>
 
-        <div className="relative z-10 flex flex-col items-center gap-4 max-w-sm">
+        <div className="relative z-10 flex flex-col items-center gap-4 max-w-sm w-full">
           <span
-            className="px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-[0.22em]"
+            className="px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-[0.22em] shadow-lg"
             style={{
               backgroundColor: signingCollege.theme.accent,
               color: signingCollege.theme.accentText,
@@ -134,13 +143,24 @@ export function RecruitingPortal({
             borderColor={signingCollege.theme.accent}
             className="w-32 h-32 shadow-2xl"
           />
-          <h2 className="text-3xl font-black text-white leading-tight">
+          <h2 className="text-3xl font-black text-white leading-tight drop-shadow-lg">
             COMMITTED TO #{signingCollege.rank} {signingCollege.shortName.toUpperCase()}!
           </h2>
-          <p className="text-xs font-bold text-white/85">
+          <p className="text-xs font-bold text-white/90">
             {signingCollege.conference} • {visitedIds.length} Official Visit
             {visitedIds.length === 1 ? '' : 's'} (+{visitedIds.length} Composure!)
           </p>
+          <button
+            type="button"
+            onClick={() => onCommit(signingCollege.id, visitedIds.length)}
+            className="touch-btn w-full py-3.5 rounded-2xl font-black text-base uppercase tracking-wider cursor-pointer shadow-2xl active:scale-[0.98] mt-1"
+            style={{
+              backgroundColor: signingCollege.theme.accent,
+              color: signingCollege.theme.accentText,
+            }}
+          >
+            Continue to Campus →
+          </button>
         </div>
       </div>
     );
@@ -175,31 +195,25 @@ export function RecruitingPortal({
           </div>
         </div>
 
-        {/* Filters */}
-        <div className="mt-3 flex items-center gap-1.5 overflow-x-auto pb-0.5">
-          {(
-            [
-              ['all', 'All 25'],
-              ['offered', `Offered (${offeredCount})`],
-              ['SEC', 'SEC'],
-              ['ACC', 'ACC'],
-              ['Big Ten', 'Big Ten'],
-              ['MAC', 'MAC'],
-            ] as [FilterKey, string][]
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setFilter(key)}
-              className={`touch-btn shrink-0 px-2.5 py-1 rounded-full text-[11px] font-black uppercase tracking-wide cursor-pointer transition-colors ${
-                filter === key
-                  ? 'bg-amber-300 text-slate-950'
-                  : 'bg-white/10 text-white/85 hover:bg-white/20'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+        {/* Dynamic Conference Filters with scroll fade hint (W11) */}
+        <div className="relative mt-3">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 pr-6">
+            {([['all', 'All 25'], ['offered', `Offered (${offeredCount})`], ...conferenceTabs.map((c) => [c, c])] as [FilterKey, string][]).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setFilter(key)}
+                className={`touch-btn shrink-0 px-2.5 py-1.5 rounded-full text-[11px] font-black uppercase tracking-wide cursor-pointer transition-colors ${
+                  filter === key
+                    ? 'bg-amber-300 text-slate-950'
+                    : 'bg-white/10 text-white/85 hover:bg-white/20'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-8 bg-gradient-to-l from-[#13294B] to-transparent" />
         </div>
       </div>
 
@@ -243,27 +257,27 @@ export function RecruitingPortal({
             </div>
           </div>
 
-          <div className="mt-3 flex items-center flex-wrap gap-2">
+          <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-2">
             {isCollegeOffered(selectedCollege, powerPts, gpa) ? (
               <>
                 {!visitedIds.includes(selectedCollege.id) && visitedIds.length < 3 && (
                   <button
                     type="button"
                     onClick={() => handleTakeVisit(selectedCollege.id)}
-                    className="touch-btn px-3.5 py-2.5 rounded-xl bg-black/45 border border-white/30 text-white text-xs font-black uppercase tracking-wider cursor-pointer active:scale-[0.98]"
+                    className="touch-btn w-full sm:w-auto min-h-[44px] px-3.5 py-2.5 rounded-xl bg-black/45 border border-white/30 text-white text-xs font-black uppercase tracking-wider cursor-pointer active:scale-[0.98]"
                   >
-                    ✈️ Official Visit (+1 COMP)
+                    ✈️ Take Official Visit (+1 COMP)
                   </button>
                 )}
                 {visitedIds.includes(selectedCollege.id) && (
-                  <span className="px-2.5 py-1 rounded-full bg-emerald-500/25 border border-emerald-400/50 text-[10px] font-black uppercase text-emerald-300">
+                  <span className="text-center px-2.5 py-1.5 rounded-full bg-emerald-500/25 border border-emerald-400/50 text-[10px] font-black uppercase text-emerald-300">
                     ✓ Visited
                   </span>
                 )}
                 <button
                   type="button"
-                  onClick={() => handleSignNLI(selectedCollege)}
-                  className="touch-btn flex-1 py-2.5 px-3 rounded-xl font-black text-xs sm:text-sm uppercase tracking-wider cursor-pointer active:scale-[0.98] transition-transform"
+                  onClick={() => setConfirmCollege(selectedCollege)}
+                  className="touch-btn w-full sm:flex-1 min-h-[44px] py-2.5 px-3 rounded-xl font-black text-xs sm:text-sm uppercase tracking-wider cursor-pointer active:scale-[0.98] transition-transform"
                   style={{
                     backgroundColor: selectedCollege.theme.accent,
                     color: selectedCollege.theme.accentText,
@@ -281,10 +295,56 @@ export function RecruitingPortal({
             <button
               type="button"
               onClick={() => setSelectedId(null)}
-              className="touch-btn px-3 py-2.5 rounded-xl bg-black/35 text-white/75 text-xs font-bold cursor-pointer"
+              className="touch-btn min-h-[44px] px-3 py-2 rounded-xl bg-black/35 text-white/75 text-xs font-bold cursor-pointer"
             >
               Close
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Sign Confirmation Modal (W11) */}
+      {confirmCollege && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Sign with ${confirmCollege.shortName}?`}
+            className="w-full max-w-sm rounded-2xl border-2 p-5 text-center space-y-3 shadow-2xl"
+            style={{
+              backgroundColor: confirmCollege.theme.bgDark,
+              borderColor: confirmCollege.theme.accent,
+            }}
+          >
+            <div className="text-[10px] font-black uppercase tracking-[0.2em]" style={{ color: confirmCollege.theme.accent }}>
+              Final Decision
+            </div>
+            <h3 className="text-xl font-black text-white">
+              Sign with {confirmCollege.shortName}?
+            </h3>
+            <p className="text-xs text-white/80">
+              {confirmCollege.conference} • {confirmCollege.buffs.label}
+            </p>
+            <div className="flex flex-col gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => handleSignNLI(confirmCollege)}
+                className="touch-btn w-full min-h-[44px] py-3 rounded-xl font-black text-sm uppercase tracking-wider cursor-pointer"
+                style={{
+                  backgroundColor: confirmCollege.theme.accent,
+                  color: confirmCollege.theme.accentText,
+                }}
+              >
+                ✍️ Yes, Sign NLI!
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmCollege(null)}
+                className="touch-btn w-full min-h-[44px] py-2.5 rounded-xl bg-white/10 text-white/85 font-black text-xs uppercase cursor-pointer"
+              >
+                Keep Browsing
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -353,7 +413,7 @@ export function RecruitingPortal({
                   {offered ? 'OFFERED' : 'LOCKED'}
                 </span>
                 <div className="omega-digits text-[9px] text-white/65 mt-1">
-                  {college.minPowerPts}p • {college.minGpa.toFixed(1)} GPA
+                  {college.minPowerPts}p • {college.minGpa.toFixed(2)} GPA
                 </div>
               </div>
             </button>

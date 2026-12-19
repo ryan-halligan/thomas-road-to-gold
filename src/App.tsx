@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AthleteStatsModal } from './components/AthleteStatsModal';
 import { CareerHub } from './components/CareerHub';
 import { EventCardModal } from './components/EventCardModal';
@@ -52,6 +52,7 @@ import {
   getCurrentMeet,
   loadCareerFromStorage,
   recordMeetResult,
+  recordOfficialVisit,
   recordRelayOutcome,
   saveCareerToStorage,
   switchPrimaryEvent,
@@ -59,6 +60,7 @@ import {
 } from './engine/sim';
 import {
   computeLegacyPointsForRun,
+  isRunAlreadyAwarded,
   loadMetaProgress,
   markIntroSeen,
   recordCompletedRun,
@@ -97,12 +99,17 @@ export function App() {
   const [showStatsModal, setShowStatsModal] = useState(false);
   const [showGearModal, setShowGearModal] = useState(false);
   const [showLegacyShop, setShowLegacyShop] = useState(false);
+  const [showNewCareerConfirm, setShowNewCareerConfirm] = useState(false);
+  const [showAbandonRaceConfirm, setShowAbandonRaceConfirm] = useState(false);
   const [showWalkout, setShowWalkout] = useState(false);
   const [showRelayWalkout, setShowRelayWalkout] = useState(false);
   const [walkoutRelayDone, setWalkoutRelayDone] = useState(false);
   const [delayedEventVisible, setDelayedEventVisible] = useState(false);
+  const [eventPopBanner, setEventPopBanner] = useState<{ id: number; text: string } | null>(null);
   const [runPointsAwarded, setRunPointsAwarded] = useState<number | null>(null);
   const recordedRunIdRef = useRef<number | null>(null);
+  const keepPlayingBtnRef = useRef<HTMLButtonElement>(null);
+  const resumeRaceBtnRef = useRef<HTMLButtonElement>(null);
 
   // Practice Pool state
   const [practiceEvent, setPracticeEvent] = useState<EventStrokeProfile | '100-bk'>('backstroke');
@@ -134,20 +141,44 @@ export function App() {
     setDelayedEventVisible(false);
   }, [career?.activeEvent?.id, career?.screen]);
 
-  // Trigger celebratory sound on Gear Unlock Toast
+  const anyOptionalModalOpen =
+    showGearModal ||
+    showStatsModal ||
+    showFamilyModal ||
+    showLegacyShop ||
+    showNewCareerConfirm ||
+    showAbandonRaceConfirm;
+
+  const isInActiveRace =
+    mode === 'career' &&
+    career !== null &&
+    (career.screen === 'racing' ||
+      career.screen === 'relay-dynamo' ||
+      career.screen === 'relay-olympic');
+
+  const canShowHubToasts =
+    mode === 'career' &&
+    career !== null &&
+    career.screen === 'hub' &&
+    !anyOptionalModalOpen &&
+    !delayedEventVisible &&
+    !showWalkout &&
+    !showRelayWalkout;
+
+  // Trigger celebratory sound & auto-clear Gear Unlock Toast ONLY on Hub with no modal (B09/B30)
   useEffect(() => {
-    if (career?.pendingGearToast) {
+    if (canShowHubToasts && career?.pendingGearToast) {
       swimAudio.playFanfare('cut');
       const timer = setTimeout(() => {
         setCareer((prev) => (prev ? clearGearToast(prev) : prev));
       }, 3600);
       return () => clearTimeout(timer);
     }
-  }, [career?.pendingGearToast]);
+  }, [canShowHubToasts, career?.pendingGearToast]);
 
-  // Trigger celebratory sound on Family Milestone Toast
+  // Trigger celebratory sound & auto-clear Family Milestone Toast ONLY on Hub with no modal (B09/B30)
   useEffect(() => {
-    if (career?.pendingFamilyToast) {
+    if (canShowHubToasts && career?.pendingFamilyToast) {
       swimAudio.playFanfare(
         career.outcome === 'olympic-gold' ? 'gold' : 'family'
       );
@@ -156,9 +187,42 @@ export function App() {
       }, 4200);
       return () => clearTimeout(timer);
     }
-  }, [career?.pendingFamilyToast, career?.outcome]);
+  }, [canShowHubToasts, career?.pendingFamilyToast, career?.outcome]);
 
-  // Record finished run into MetaProgress once per completed career
+  // Close optional modals on Escape (B23)
+  useEffect(() => {
+    if (!anyOptionalModalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (showAbandonRaceConfirm) setShowAbandonRaceConfirm(false);
+      else if (showNewCareerConfirm) setShowNewCareerConfirm(false);
+      else if (showGearModal) setShowGearModal(false);
+      else if (showStatsModal) setShowStatsModal(false);
+      else if (showFamilyModal) setShowFamilyModal(false);
+      else if (showLegacyShop) setShowLegacyShop(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [
+    anyOptionalModalOpen,
+    showAbandonRaceConfirm,
+    showNewCareerConfirm,
+    showGearModal,
+    showStatsModal,
+    showFamilyModal,
+    showLegacyShop,
+  ]);
+
+  // Default focus to safe choice inside confirmation dialogs (B06/B07/B23)
+  useEffect(() => {
+    if (showNewCareerConfirm) keepPlayingBtnRef.current?.focus();
+  }, [showNewCareerConfirm]);
+
+  useEffect(() => {
+    if (showAbandonRaceConfirm) resumeRaceBtnRef.current?.focus();
+  }, [showAbandonRaceConfirm]);
+
+  // Record finished run into MetaProgress idempotently (B03/B19/B30)
   useEffect(() => {
     if (
       career &&
@@ -167,6 +231,14 @@ export function App() {
       recordedRunIdRef.current !== career.createdAt
     ) {
       recordedRunIdRef.current = career.createdAt;
+      const runId = `run-${career.createdAt}`;
+      // Read-only guard: never re-award LP or replay fanfare on page reload (B03/B30)
+      if (isRunAlreadyAwarded(meta, runId)) {
+        const existing = meta.runHistory.find((r) => r.id === runId);
+        setRunPointsAwarded(existing?.legacyPointsEarned ?? null);
+        return;
+      }
+
       const powerPts = computePowerPoints(career);
       const wonGold = career.outcome === 'olympic-gold';
       const familyRank = getCurrentFamilyRank(powerPts, wonGold);
@@ -183,12 +255,16 @@ export function App() {
         (best, m) => Math.min(best, m.rank),
         8
       );
+      // Tally exact multi-event Olympic Gold & total Medal counts (B19)
+      const goldsEarned = career.olympicMedals.filter((m) => m.medal === 'gold').length;
+      const medalsEarned = career.olympicMedals.filter((m) => m.medal !== null).length;
+
       setRunPointsAwarded(legacyPts);
       setMeta((prevMeta) =>
         recordCompletedRun(
           prevMeta,
           {
-            id: `run-${career.createdAt}`,
+            id: runId,
             timestamp: Date.now(),
             outcome: career.outcome!,
             actReached: career.act,
@@ -199,6 +275,8 @@ export function App() {
             powerPts,
             familyRankReached: familyRank,
             legacyPointsEarned: legacyPts,
+            goldsEarned,
+            medalsEarned,
           },
           career.bestTimesScy
         )
@@ -206,7 +284,24 @@ export function App() {
       if (wonGold) swimAudio.playFanfare('gold');
       else swimAudio.playFanfare('cut');
     }
-  }, [career, college]);
+  }, [career, college, meta]);
+
+  // Freeze relay specs so parent re-renders / clearing toasts never reset live relays (B04)
+  const dynamoRelayKey =
+    career?.screen === 'relay-dynamo' ? `${career.createdAt}-dynamo` : null;
+  const dynamoRelaySpec = useMemo(
+    () => (dynamoRelayKey && career ? buildDynamo400MedleyRelaySpec(career) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [dynamoRelayKey]
+  );
+
+  const olympicRelayKey =
+    career?.screen === 'relay-olympic' ? `${career.createdAt}-olympic` : null;
+  const olympicRelaySpec = useMemo(
+    () => (olympicRelayKey && career ? buildOlympic4x100MedleyRelaySpec(career) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [olympicRelayKey]
+  );
 
   const handleToggleMute = useCallback(() => {
     const nextMuted = swimAudio.toggleMute();
@@ -226,9 +321,9 @@ export function App() {
     setMode('career');
   }, []);
 
-  const handleStartNewCareerClick = useCallback(() => {
-    swimAudio.unlock();
-    swimAudio.playClick();
+  const proceedStartNewCareer = useCallback(() => {
+    setShowNewCareerConfirm(false);
+    clearCareerStorage();
     if (!meta.seenIntro) {
       setIntroThenStartCareer(true);
       setShowIntro(true);
@@ -236,6 +331,17 @@ export function App() {
       launchFreshCareer(meta.unlockedPerks);
     }
   }, [meta.seenIntro, meta.unlockedPerks, launchFreshCareer]);
+
+  const handleStartNewCareerClick = useCallback(() => {
+    swimAudio.unlock();
+    swimAudio.playClick();
+    // Protect unfinished saved career behind a confirmation dialog (B07)
+    if (career && career.screen !== 'career-complete') {
+      setShowNewCareerConfirm(true);
+      return;
+    }
+    proceedStartNewCareer();
+  }, [career, proceedStartNewCareer]);
 
   const handleIntroComplete = useCallback(() => {
     setShowIntro(false);
@@ -268,7 +374,8 @@ export function App() {
   }, []);
 
   const handleLaunchCareerMeet = useCallback(() => {
-    if (!career) return;
+    // Reject launching a race while a story event card is active or pending (B05)
+    if (!career || career.activeEvent !== null) return;
     swimAudio.unlock();
     const cfg = buildRaceConfigForMeet(career);
     raceStateRef.current = createRaceState(cfg);
@@ -277,7 +384,9 @@ export function App() {
       setShowWalkout(true);
       return;
     }
-    setCareer((prev) => (prev ? { ...prev, screen: 'racing' } : prev));
+    setCareer((prev) =>
+      prev && prev.activeEvent === null ? { ...prev, screen: 'racing' } : prev
+    );
   }, [career]);
 
   const handleWalkOutComplete = useCallback(() => {
@@ -303,14 +412,61 @@ export function App() {
     setCareer((prev) => (prev ? applyTrainingTurn(prev, focus) : prev));
   }, []);
 
-  const handleEventChoice = useCallback((choiceIndex: number) => {
-    setCareer((prev) => (prev ? applyEventChoice(prev, choiceIndex) : prev));
-  }, []);
+  // W09: Flash crisp 1-line punchline in the floating stat-pop space after choosing a story event
+  const handleEventChoice = useCallback(
+    (choiceIndex: number) => {
+      const activeEv = career?.activeEvent;
+      if (activeEv) {
+        const ch = activeEv.choices[choiceIndex] ?? activeEv.choices[0];
+        if (ch?.effect?.resultText) {
+          setEventPopBanner({ id: Date.now(), text: `${activeEv.icon} ${ch.effect.resultText}` });
+          setTimeout(() => setEventPopBanner(null), 2600);
+        }
+      }
+      setCareer((prev) => (prev ? applyEventChoice(prev, choiceIndex) : prev));
+    },
+    [career?.activeEvent]
+  );
+
+  // W20: Read-only Practice Pool launch seeded to exact Trials qualifying time (never alters save/LP!)
+  const handlePracticeTrialsRace = useCallback(() => {
+    if (!career?.lastMeetResult) return;
+    swimAudio.unlock();
+    const last = career.lastMeetResult;
+    const cutoffSec = last.result.standings[1]?.officialTimeSec ?? last.result.officialTimeSec - 0.5;
+    const evMap: Record<PlayableEventId, EventStrokeProfile | '100-bk'> = {
+      '200-bk': 'backstroke',
+      '100-bk': '100-bk',
+      '200-fr': 'freestyle',
+      '200-fl': 'butterfly',
+      '200-im': 'im',
+    };
+    const evKey = evMap[last.eventId];
+    const cfg = createQuickEventVariant(evKey);
+    cfg.title = `${last.meet.shortName} (Practice)`;
+    cfg.eventLabel = `${PLAYABLE_EVENTS[last.eventId].label} (${last.meet.course})`;
+    cfg.poolCourse = last.meet.course;
+    cfg.playerTargetTimeSec = Number(cutoffSec.toFixed(2));
+    cfg.rivals = cfg.rivals.map((r, i) => ({
+      ...r,
+      targetTimeSec: Number((cutoffSec + (i === 0 ? 0 : (i - 1) * 0.45)).toFixed(2)),
+    }));
+    raceStateRef.current = createRaceState(cfg);
+    setPracticeEvent(evKey);
+    setPracticeResult(null);
+    setRaceVersion((v) => v + 1);
+    setMode('practice');
+  }, [career?.lastMeetResult]);
 
   const handleSwitchEvent = useCallback((evId: PlayableEventId) => {
+    if (career?.activeEvent !== null && career?.activeEvent !== undefined) return;
     swimAudio.unlock();
     swimAudio.playClick();
     setCareer((prev) => (prev ? switchPrimaryEvent(prev, evId) : prev));
+  }, [career?.activeEvent]);
+
+  const handleOfficialVisit = useCallback((collegeId: string) => {
+    setCareer((prev) => (prev ? recordOfficialVisit(prev, collegeId) : prev));
   }, []);
 
   const handleCommitCollege = useCallback((collegeId: string, officialVisitsTaken = 0) => {
@@ -369,7 +525,7 @@ export function App() {
       type="button"
       onClick={handleToggleMute}
       aria-label={muted ? 'Unmute Sound' : 'Mute Sound'}
-      className="touch-btn min-h-[40px] min-w-[40px] rounded-lg bg-black/40 border border-white/20 flex items-center justify-center text-sm cursor-pointer shrink-0"
+      className="touch-btn min-h-[36px] min-w-[36px] sm:min-h-[40px] sm:min-w-[40px] rounded-lg bg-black/40 border border-white/20 flex items-center justify-center text-sm cursor-pointer shrink-0"
       title={muted ? 'Sound Off' : 'Sound On'}
     >
       {muted ? '🔇' : '🔊'}
@@ -391,6 +547,10 @@ export function App() {
           background: `radial-gradient(circle at top, #009A4438, ${DYNAMO_THEME.bgDark} 62%)`,
         }}
       >
+        <div
+          className="flex flex-col justify-between flex-1"
+          inert={showLegacyShop || showNewCareerConfirm}
+        >
         <div className="max-w-md mx-auto w-full flex items-center justify-between">
           <button
             type="button"
@@ -441,7 +601,13 @@ export function App() {
               </span>
             </h1>
             <p className="text-xs sm:text-sm font-semibold text-emerald-100/95 mt-2 max-w-xs mx-auto leading-snug">
-              Thomas, you&apos;re 2.02 seconds from AAAA. Can you beat Parker and make it to Brisbane 2032?
+              {career && career.screen !== 'career-complete' && savedMeet
+                ? `Welcome back! Next up: ${savedMeet.shortName} (Age ${career.age}). Let's chase Brisbane 2032!`
+                : meta.totalRuns > 0
+                  ? meta.goldWins > 0
+                    ? `Best Finish: Olympic Gold Champion (${meta.goldWins} Gold${meta.goldWins === 1 ? '' : 's'}). Ready for another dynasty run?`
+                    : `Best Family Rank: #${meta.highestFamilyRank} • ${meta.totalRuns} run${meta.totalRuns === 1 ? '' : 's'} logged. Can you capture Brisbane 2032 Gold?`
+                  : "Thomas, you're 2.02 seconds from AAAA. Can you beat Parker and make it to Brisbane 2032?"}
             </p>
           </div>
 
@@ -473,6 +639,21 @@ export function App() {
                 : 'Start Career'}
             </button>
 
+            {/* W19: Read-only Last Career keepsake button so Thomas can revisit his medal card anytime! */}
+            {career && career.screen === 'career-complete' && (
+              <button
+                type="button"
+                onClick={() => {
+                  swimAudio.unlock();
+                  swimAudio.playClick();
+                  setMode('career');
+                }}
+                className="touch-btn w-full py-3 px-4 rounded-2xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/70 text-amber-200 font-black text-sm uppercase tracking-wider active:scale-[0.98] cursor-pointer transition-transform"
+              >
+                🏅 Last Career ({career.outcome === 'olympic-gold' ? 'Olympic Gold!' : career.outcome === 'olympic-podium' ? 'Medalist' : 'Recap'})
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => startPracticeRace('backstroke')}
@@ -494,6 +675,53 @@ export function App() {
         <footer className="text-center text-[10px] font-semibold text-emerald-200/45">
           Coded For Excellence • Merry Christmas 2026, Thomas
         </footer>
+        </div>
+
+        {/* Confirm overwriting unfinished saved career (B07) */}
+        {showNewCareerConfirm && career && savedMeet && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 backdrop-blur-sm p-4">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Replace saved career?"
+              className="w-full max-w-sm rounded-2xl border-2 border-[#D6E800] bg-[#061812] p-5 shadow-2xl space-y-3 text-center"
+            >
+              <div className="text-[10px] font-black uppercase tracking-[0.22em] text-[#D6E800]">
+                Unfinished Career Found
+              </div>
+              <h3 className="text-xl font-black text-white">
+                Replace Saved Career?
+              </h3>
+              <div className="rounded-xl border border-white/15 bg-black/35 p-3 text-xs text-white/85 space-y-1">
+                <div className="font-black text-[#D6E800]">
+                  Act {career.act} • Age {career.age}
+                </div>
+                <div>{college ? `#${college.rank} ${college.name}` : theme.name}</div>
+                <div className="text-white/70">Next Meet: {savedMeet.shortName}</div>
+              </div>
+              <p className="text-[11px] text-white/70">
+                Starting a new career will erase this unfinished run. Your Legacy Points and Perks are safe!
+              </p>
+              <div className="flex flex-col gap-2 pt-1">
+                <button
+                  ref={keepPlayingBtnRef}
+                  type="button"
+                  onClick={() => setShowNewCareerConfirm(false)}
+                  className="touch-btn w-full py-3 rounded-xl bg-[#D6E800] text-[#04381D] font-black text-sm uppercase tracking-wider cursor-pointer"
+                >
+                  Keep Playing
+                </button>
+                <button
+                  type="button"
+                  onClick={proceedStartNewCareer}
+                  className="touch-btn w-full py-2.5 rounded-xl bg-rose-950/70 border border-rose-400/50 text-rose-200 font-black text-xs uppercase tracking-wider cursor-pointer"
+                >
+                  Start New Career
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {showLegacyShop && (
           <LegacyShopModal
@@ -623,7 +851,22 @@ export function App() {
   if (!career) return null;
 
   const powerPts = computePowerPoints(career);
-  const familyRank = getCurrentFamilyRank(powerPts, career.outcome === 'olympic-gold');
+  const bestFamilyPowerPts = Math.max(powerPts, career.bestFamilyPowerPts ?? 0);
+  const familyRank = getCurrentFamilyRank(
+    bestFamilyPowerPts,
+    career.outcome === 'olympic-gold'
+  );
+
+  const careerOverlayOpen =
+    anyOptionalModalOpen ||
+    showWalkout ||
+    showRelayWalkout ||
+    (career.screen === 'hub' && career.activeEvent !== null && delayedEventVisible) ||
+    career.screen === 'meet-result' ||
+    career.screen === 'stage-transition' ||
+    career.screen === 'olympic-schedule' ||
+    career.screen === 'relay-dynamo' ||
+    career.screen === 'relay-olympic';
 
   return (
     <div
@@ -632,23 +875,27 @@ export function App() {
         background: `radial-gradient(ellipse at 50% -8%, ${theme.primary}66, ${theme.surface} 42%, ${theme.bgDark} 88%)`,
       }}
     >
+      <div
+        className="flex flex-col flex-1 min-h-0 overflow-hidden"
+        inert={careerOverlayOpen}
+      >
       {/* Dynamic Stage Header */}
       <header
-        className="safe-top shrink-0 px-3 sm:px-5 pb-2 border-b shadow-md"
+        className="safe-top shrink-0 px-2.5 sm:px-5 pb-2 border-b shadow-md"
         style={{
           background: `linear-gradient(90deg, ${theme.primaryDark}E8, ${theme.primary}E8)`,
           borderColor: theme.border,
         }}
       >
         <div className="max-w-4xl mx-auto flex items-center justify-between gap-1.5">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
             {/* Always-visible unmistakable AGE badge top-left! */}
             <div className="relative shrink-0">
               <PortraitAvatar
                 portraitKey={theme.portraitKey}
                 alt={`Thomas Halligan - ${theme.name}`}
                 borderColor={theme.accent}
-                className="w-10 h-10"
+                className="w-9 h-9 sm:w-10 sm:h-10"
               />
               <span
                 className="omega-digits absolute -top-1 -left-1 px-1.5 py-0.5 rounded-full text-[8px] font-black uppercase leading-none shadow-md border border-black/60 whitespace-nowrap"
@@ -658,7 +905,7 @@ export function App() {
               </span>
             </div>
             <div className="min-w-0 flex-1">
-              <h1 className="text-xs sm:text-sm font-black text-white truncate leading-tight">
+              <h1 className="text-[11px] sm:text-sm font-black text-white leading-tight whitespace-nowrap truncate">
                 {theme.name
                   .replace(' Swim Club', '')
                   .replace(' High School', '')
@@ -675,49 +922,59 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                swimAudio.unlock();
-                swimAudio.playClick();
-                setShowGearModal(true);
-              }}
-              className="touch-btn min-h-[40px] min-w-[40px] px-2 rounded-lg bg-black/40 border border-white/20 text-[11px] font-black text-white cursor-pointer flex items-center justify-center"
-              title="Gear & Tech Suit Locker"
-              aria-label="Gear Locker"
-            >
-              🩳<span className="hidden sm:inline ml-1 text-[10px] uppercase">Gear</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                swimAudio.unlock();
-                swimAudio.playClick();
-                setShowStatsModal(true);
-              }}
-              className="touch-btn min-h-[40px] min-w-[40px] px-2 rounded-lg bg-black/40 border border-white/20 text-[11px] font-black text-white cursor-pointer flex items-center justify-center"
-              title="Athlete Stats & Log"
-              aria-label="Stats"
-            >
-              📊<span className="hidden sm:inline ml-1 text-[10px] uppercase">Stats</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                swimAudio.unlock();
-                swimAudio.playClick();
-                setShowFamilyModal(true);
-              }}
-              className="touch-btn min-h-[40px] px-2 rounded-lg bg-black/40 border border-white/20 text-[10px] font-black uppercase text-white cursor-pointer flex items-center justify-center whitespace-nowrap"
-              title="Halligan Family Leaderboard"
-            >
-              Fam<span className="hidden sm:inline ml-1">#{familyRank}</span>
-            </button>
+            {!isInActiveRace && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    swimAudio.unlock();
+                    swimAudio.playClick();
+                    setShowGearModal(true);
+                  }}
+                  className="touch-btn min-h-[36px] min-w-[36px] sm:min-h-[40px] sm:min-w-[40px] px-1.5 sm:px-2 rounded-lg bg-black/40 border border-white/20 text-[11px] font-black text-white cursor-pointer flex items-center justify-center"
+                  title="Gear & Tech Suit Locker"
+                  aria-label="Gear Locker"
+                >
+                  🩳<span className="hidden sm:inline ml-1 text-[10px] uppercase">Gear</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    swimAudio.unlock();
+                    swimAudio.playClick();
+                    setShowStatsModal(true);
+                  }}
+                  className="touch-btn min-h-[36px] min-w-[36px] sm:min-h-[40px] sm:min-w-[40px] px-1.5 sm:px-2 rounded-lg bg-black/40 border border-white/20 text-[11px] font-black text-white cursor-pointer flex items-center justify-center"
+                  title="Athlete Stats & Log"
+                  aria-label="Stats"
+                >
+                  📊<span className="hidden sm:inline ml-1 text-[10px] uppercase">Stats</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    swimAudio.unlock();
+                    swimAudio.playClick();
+                    setShowFamilyModal(true);
+                  }}
+                  className="touch-btn min-h-[36px] sm:min-h-[40px] px-1.5 sm:px-2 rounded-lg bg-black/40 border border-white/20 text-[10px] font-black uppercase text-white cursor-pointer flex items-center justify-center whitespace-nowrap"
+                  title="Halligan Family Leaderboard"
+                >
+                  Fam<span className="hidden sm:inline ml-1">#{familyRank}</span>
+                </button>
+              </>
+            )}
             {MuteButton}
             <button
               type="button"
-              onClick={() => setMode('title')}
-              className="touch-btn min-h-[40px] px-2 rounded-lg bg-black/45 border text-[10px] font-black uppercase cursor-pointer flex items-center justify-center"
+              onClick={() => {
+                if (isInActiveRace) {
+                  setShowAbandonRaceConfirm(true);
+                } else {
+                  setMode('title');
+                }
+              }}
+              className="touch-btn min-h-[36px] sm:min-h-[40px] px-1.5 sm:px-2 rounded-lg bg-black/45 border text-[10px] font-black uppercase cursor-pointer flex items-center justify-center"
               style={{ borderColor: theme.border, color: theme.accent }}
             >
               Menu
@@ -726,19 +983,19 @@ export function App() {
         </div>
       </header>
 
-      {/* Celebratory Gear Unlock Toast */}
-      {career.pendingGearToast && (
+      {/* Celebratory Gear Unlock Toast — Hub only, mobile-safe wrap (B09) */}
+      {canShowHubToasts && career.pendingGearToast && (
         <div
-          className="fixed top-28 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full border-2 border-amber-300 bg-[#05070A] shadow-2xl text-xs sm:text-sm font-black tracking-wide text-amber-200 whitespace-nowrap"
+          className="fixed top-28 left-1/2 -translate-x-1/2 z-40 max-w-[calc(100vw-24px)] px-4 py-2 rounded-2xl border-2 border-amber-300 bg-[#05070A] shadow-2xl text-xs sm:text-sm font-black tracking-wide text-amber-200 text-center leading-snug pointer-events-none"
         >
           {career.pendingGearToast}
         </div>
       )}
 
-      {/* Celebratory Family Milestone Toast */}
-      {career.pendingFamilyToast && (
+      {/* Celebratory Family Milestone Toast — Hub only, mobile-safe wrap (B09) */}
+      {canShowHubToasts && career.pendingFamilyToast && (
         <div
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full border-2 shadow-2xl text-xs sm:text-sm font-black tracking-wide whitespace-nowrap"
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-40 max-w-[calc(100vw-24px)] px-4 py-2 rounded-2xl border-2 shadow-2xl text-xs sm:text-sm font-black tracking-wide text-center leading-snug pointer-events-none"
           style={{
             backgroundColor: theme.bgDark,
             borderColor: theme.accent,
@@ -757,6 +1014,7 @@ export function App() {
             raceVersion={raceVersion}
             onFinish={handleRaceFinish}
             theme={theme}
+            paused={anyOptionalModalOpen}
           />
         </main>
       )}
@@ -767,6 +1025,8 @@ export function App() {
           <RecruitingPortal
             powerPts={powerPts}
             gpa={career.gpa}
+            visitedCollegeIds={career.visitedCollegeIds ?? []}
+            onTakeVisit={handleOfficialVisit}
             onCommit={handleCommitCollege}
           />
         </main>
@@ -841,6 +1101,7 @@ export function App() {
           career={career}
           theme={theme}
           trainingLocked={Boolean(career.activeEvent)}
+          externalPopBanner={eventPopBanner}
           onTrain={handleTraining}
           onRace={handleLaunchCareerMeet}
           onSwitchEvent={handleSwitchEvent}
@@ -878,6 +1139,12 @@ export function App() {
                     ? 'BRISBANE 2032 FINALIST'
                     : 'TRIALS FINALIST'}
             </h2>
+            {/* W15: Rare Underdog Gold Legend Badge for Team Taiwan Gold! */}
+            {career.outcome === 'olympic-gold' && career.nationalBranch === 'taiwan' && (
+              <div className="inline-block mt-2 px-3 py-1 rounded-full bg-gradient-to-r from-[#003594] to-[#FE0000] border-2 border-amber-300 text-xs font-black uppercase tracking-wider text-white shadow-xl">
+                🇹🇼 UNDERDOG GOLD LEGEND
+              </div>
+            )}
             {runPointsAwarded !== null && (
               <div
                 className="inline-block mt-2.5 px-3 py-1 rounded-full bg-black/40 border text-xs font-black omega-digits"
@@ -912,11 +1179,19 @@ export function App() {
                 ? '#1 in the Halligan Family Swimming Dynasty! From The Branches ribbons to Olympic Champion.'
                 : 'Spend your Legacy Points on Halligan Perks to chase Olympic Gold next run!'}
             </p>
-            {college && (
-              <div className="text-xs font-bold mt-2" style={{ color: theme.accent }}>
-                NCAA: #{college.rank} {college.name} • Power Pts: {powerPts} • Fam #{familyRank}
-              </div>
-            )}
+            {college && (() => {
+              const ncaaEntry = career.meetHistory.find((h) => h.meetId === 'ncaa-d1');
+              const ncaaLabel = ncaaEntry
+                ? ncaaEntry.rank === 1
+                  ? 'NCAA Champion (#1)'
+                  : `NCAA #${ncaaEntry.rank}`
+                : 'NCAA Career';
+              return (
+                <div className="text-xs font-bold mt-2" style={{ color: theme.accent }}>
+                  {college.name} ({ncaaLabel}) • Power Pts: {powerPts} • Fam #{familyRank}
+                </div>
+              );
+            })()}
           </div>
 
           <div className="grid grid-cols-2 gap-2">
@@ -957,9 +1232,16 @@ export function App() {
                 >
                   <div className="min-w-0">
                     <span className="font-bold text-white">{h.meetName}</span>
-                    <span className="text-[10px] text-white/60 ml-1.5">
-                      {h.eventLabel} ({h.course})
-                    </span>
+                    {!h.meetName.includes(h.eventLabel) && (
+                      <span className="text-[10px] text-white/60 ml-1.5">
+                        {h.eventLabel} ({h.course})
+                      </span>
+                    )}
+                    {h.meetName.includes(h.eventLabel) && (
+                      <span className="text-[10px] text-white/60 ml-1.5">
+                        ({h.course})
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-2 shrink-0 omega-digits">
                     <span className="text-white/80">
@@ -986,6 +1268,57 @@ export function App() {
             Start Next Career →
           </button>
         </main>
+      )}
+      </div>
+
+      {/* Abandon Active Race Confirmation (B06) */}
+      {showAbandonRaceConfirm && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/82 backdrop-blur-sm p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Abandon current race?"
+            className="w-full max-w-sm rounded-2xl border-2 p-5 shadow-2xl text-center space-y-3"
+            style={{ backgroundColor: theme.bgDark, borderColor: theme.accent }}
+          >
+            <div
+              className="text-[10px] font-black uppercase tracking-[0.22em]"
+              style={{ color: theme.accent }}
+            >
+              Race Paused
+            </div>
+            <h3 className="text-xl font-black text-white">
+              Abandon Current Race?
+            </h3>
+            <p className="text-xs text-white/75">
+              Your current swim will not be recorded if you return to the main menu.
+            </p>
+            <div className="flex flex-col gap-2 pt-1">
+              <button
+                ref={resumeRaceBtnRef}
+                type="button"
+                onClick={() => setShowAbandonRaceConfirm(false)}
+                className="touch-btn w-full py-3 rounded-xl font-black text-sm uppercase tracking-wider cursor-pointer"
+                style={{ backgroundColor: theme.accent, color: theme.accentText }}
+              >
+                Resume Race
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAbandonRaceConfirm(false);
+                  if (career.screen === 'racing') {
+                    setCareer((prev) => (prev ? { ...prev, screen: 'hub' } : prev));
+                  }
+                  setMode('title');
+                }}
+                className="touch-btn w-full py-2.5 rounded-xl bg-rose-950/70 border border-rose-400/50 text-rose-200 font-black text-xs uppercase tracking-wider cursor-pointer"
+              >
+                Leave to Menu
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* STAGE WELCOME TRANSITION SCREEN */}
@@ -1014,20 +1347,20 @@ export function App() {
         />
       )}
 
-      {/* PLAYABLE DYNAMO 400 MEDLEY RELAY */}
-      {career.screen === 'relay-dynamo' && (
+      {/* PLAYABLE DYNAMO 400 MEDLEY RELAY (memoized spec — B04) */}
+      {career.screen === 'relay-dynamo' && dynamoRelaySpec && (
         <RelayModal
-          spec={buildDynamo400MedleyRelaySpec(career)}
+          spec={dynamoRelaySpec}
           theme={theme}
           onComplete={(out) => handleRelayComplete('dynamo-400mr', out)}
         />
       )}
 
-      {/* PLAYABLE OLYMPIC 4x100 MEDLEY RELAY FINALE (with NBC-style Walkout!) */}
-      {career.screen === 'relay-olympic' &&
+      {/* PLAYABLE OLYMPIC 4x100 MEDLEY RELAY FINALE (memoized spec + Walkout — B04/B20) */}
+      {career.screen === 'relay-olympic' && olympicRelaySpec &&
         (showRelayWalkout ? (
           <OlympicWalkoutModal
-            config={buildOlympic4x100MedleyRelaySpec(career).leadoffConfig}
+            config={olympicRelaySpec.leadoffConfig}
             theme={theme}
             isRelay
             onWalkOut={() => {
@@ -1037,7 +1370,7 @@ export function App() {
           />
         ) : (
           <RelayModal
-            spec={buildOlympic4x100MedleyRelaySpec(career)}
+            spec={olympicRelaySpec}
             theme={theme}
             onComplete={(out) => handleRelayComplete('olympic-4x100mr', out)}
           />
@@ -1062,6 +1395,18 @@ export function App() {
           bannerMessage={career.lastMeetResult.message}
           prDropSec={career.lastMeetResult.prDropSec}
           newCutLabel={career.lastMeetResult.newCutLabel}
+          isTrialsMeet={career.lastMeetResult.meet.order === 12}
+          trialsTeamLabel={career.nationalBranch === 'taiwan' ? 'TEAM TAIWAN' : 'TEAM USA'}
+          secondaryButtonLabel={
+            career.lastMeetResult.meet.order === 12 && !career.lastMeetResult.qualified
+              ? 'Practice This Race'
+              : undefined
+          }
+          onSecondaryAction={
+            career.lastMeetResult.meet.order === 12 && !career.lastMeetResult.qualified
+              ? handlePracticeTrialsRace
+              : undefined
+          }
           primaryButtonLabel={
             career.lastMeetResult.meet.order === 2 && !career.dynamoRelayDone
               ? 'Bonus: 400 Medley Relay →'
@@ -1091,6 +1436,7 @@ export function App() {
           unlockedGear={career.unlockedGear ?? ['dynamo-brief']}
           equippedSuitId={career.equippedSuitId ?? 'dynamo-brief'}
           theme={theme}
+          isCareerComplete={career.screen === 'career-complete'}
           onEquipSuit={handleEquipSuit}
           onClose={() => setShowGearModal(false)}
         />
@@ -1108,7 +1454,7 @@ export function App() {
       {/* FAMILY LEADERBOARD MODAL */}
       {showFamilyModal && (
         <FamilyLegacyModal
-          powerPts={powerPts}
+          powerPts={bestFamilyPowerPts}
           wonOlympicGold={career.outcome === 'olympic-gold'}
           theme={theme}
           onClose={() => setShowFamilyModal(false)}

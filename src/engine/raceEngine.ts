@@ -628,8 +628,14 @@ export function createRaceState(config: RaceConfig): RaceState {
   };
 }
 
+export function getPlayerSwimmer(state: RaceState): SwimmerState {
+  const found = state.swimmers.find((s) => s.isPlayer);
+  if (found) return found;
+  return state.swimmers[0];
+}
+
 function getPlayer(state: RaceState): SwimmerState {
-  return state.swimmers[state.playerLaneIndex];
+  return getPlayerSwimmer(state);
 }
 
 function getPlayerVisualX(player: SwimmerState): number {
@@ -696,7 +702,7 @@ function spawnSplashBurst(
 /** Single source of truth for the exact Gold Flip-Turn window */
 export function isTurnInGoldWindow(state: RaceState): boolean {
   if (!state.turnWindowOpen || state.turnTriggeredThisLength) return false;
-  const player = state.swimmers[state.playerLaneIndex];
+  const player = getPlayerSwimmer(state);
   if (!player) return false;
   const distToWall = Math.abs(player.lengthProgress - 0.945);
   const composureWindow = (state.config.stats.composure / 100) * 0.024;
@@ -719,9 +725,9 @@ export function triggerActionButton(state: RaceState): void {
     if (!player.falseStart) {
       player.falseStart = true;
       state.tracker.falseStarts += 1;
-      state.tracker.executionDeltaOfficialSec += 0.8;
       state.shake = 0.65;
-      spawnPopup(state, 'FALSE START!', '#EF4444', 0.14, player.laneIndex, '+0.80s');
+      // Honest label matching actual launch physics penalty (no phantom +0.80s claim — B27)
+      spawnPopup(state, 'SLOW START!', '#EF4444', 0.14, player.laneIndex, 'EARLY LAUNCH');
       state.soundQueue.push('stumble');
       launchRaceBuzzer(state, true);
     }
@@ -1077,16 +1083,22 @@ export function triggerStrokeInput(state: RaceState, side: 'L' | 'R'): void {
 
 function finalizeRaceResults(state: RaceState): void {
   const player = getPlayer(state);
+  // Compare all finishes, ties, and gaps in integer hundredths (B28)
   const completed = state.swimmers.map((s) => {
     const finalTime =
       s.finishOfficialTimeSec ??
       state.officialClockSec +
         (1 - s.progress / state.config.visualLengths) * s.aiTargetOfficialSec;
-    return { swimmer: s, officialTimeSec: Number(finalTime.toFixed(2)) };
+    const hundredths = Math.round(finalTime * 100);
+    return { swimmer: s, hundredths, officialTimeSec: hundredths / 100 };
   });
 
-  completed.sort((a, b) => a.officialTimeSec - b.officialTimeSec);
-  const leaderTime = completed[0].officialTimeSec;
+  completed.sort((a, b) => {
+    if (a.hundredths !== b.hundredths) return a.hundredths - b.hundredths;
+    return a.swimmer.isPlayer ? -1 : b.swimmer.isPlayer ? 1 : a.swimmer.laneNumber - b.swimmer.laneNumber;
+  });
+  const leaderH = completed[0].hundredths;
+  const playerEntry = completed.find((c) => c.swimmer.isPlayer)!;
   const playerRank = completed.findIndex((c) => c.swimmer.isPlayer) + 1;
   const mainRivalEntry = completed.find((c) => c.swimmer.isMainRival) ?? null;
 
@@ -1100,16 +1112,16 @@ function finalizeRaceResults(state: RaceState): void {
   state.result = {
     rank: playerRank,
     laneCount: state.config.laneCount,
-    officialTimeSec: player.finishOfficialTimeSec ?? state.officialClockSec,
+    officialTimeSec: playerEntry.officialTimeSec,
     reactionTimeSec: player.reactionTimeSec ?? 0.35,
     falseStart: player.falseStart,
     beatMainRival: mainRivalEntry
-      ? (player.finishOfficialTimeSec ?? state.officialClockSec) < mainRivalEntry.officialTimeSec
+      ? playerEntry.hundredths < mainRivalEntry.hundredths
       : true,
     mainRivalName: mainRivalEntry?.swimmer.name ?? null,
     mainRivalTimeSec: mainRivalEntry?.officialTimeSec ?? null,
     deltaToMainRivalSec: mainRivalEntry
-      ? (player.finishOfficialTimeSec ?? state.officialClockSec) - mainRivalEntry.officialTimeSec
+      ? (playerEntry.hundredths - mainRivalEntry.hundredths) / 100
       : null,
     splits: [...player.splits],
     standings: completed.map((c) => ({
@@ -1119,7 +1131,7 @@ function finalizeRaceResults(state: RaceState): void {
       isPlayer: c.swimmer.isPlayer,
       isMainRival: c.swimmer.isMainRival,
       officialTimeSec: c.officialTimeSec,
-      gapSec: Number((c.officialTimeSec - leaderTime).toFixed(2)),
+      gapSec: (c.hundredths - leaderH) / 100,
     })),
     tracker: { ...state.tracker },
   };
@@ -1177,6 +1189,14 @@ export function stepRace(state: RaceState, dt: number): void {
     for (const s of state.swimmers) {
       if (!s.isPlayer && !s.finished) updateAiSwimmer(state, s, dt);
     }
+    return;
+  }
+
+  // Safety guard: guarantee player finish always transitions cleanly to 'finished' (B02)
+  const guardPlayer = getPlayer(state);
+  if (guardPlayer.finished && !state.result) {
+    state.phase = 'finished';
+    finalizeRaceResults(state);
     return;
   }
 
@@ -1416,7 +1436,8 @@ export function getLivePlayerRank(state: RaceState): number {
     else if (
       player.finished &&
       s.finished &&
-      (s.finishOfficialTimeSec ?? 9999) < (player.finishOfficialTimeSec ?? 9999)
+      Math.round((s.finishOfficialTimeSec ?? 9999) * 100) <
+        Math.round((player.finishOfficialTimeSec ?? 9999) * 100)
     )
       ahead += 1;
   }

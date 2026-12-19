@@ -35,6 +35,14 @@ export function OlympicScheduleModal({
     });
   };
 
+  const makeFirstEvent = (evId: PlayableEventId) => {
+    swimAudio.unlock();
+    swimAudio.playClick();
+    setSelected((prev) => [evId, ...prev.filter((id) => id !== evId)]);
+  };
+
+  const atCap = selected.length >= 3;
+
   const count = Math.min(3, Math.max(1, selected.length)) as 1 | 2 | 3;
   const energies = BALANCE.olympics.scheduleEnergyByCount[count];
 
@@ -70,7 +78,7 @@ export function OlympicScheduleModal({
           style={{ backgroundColor: theme.surface, borderColor: theme.border }}
         >
           <div className="text-[10px] font-black uppercase tracking-wider text-white/65">
-            Starting Energy Carry-Over ({count} Event{count === 1 ? '' : 's'})
+            Starting Stamina Carry-Over ({count} Event{count === 1 ? '' : 's'})
           </div>
           <div className="flex items-center justify-center gap-2 flex-wrap">
             {energies.map((en, i) => (
@@ -97,20 +105,43 @@ export function OlympicScheduleModal({
           </div>
         </div>
 
+        {/* Clear 3/3 Cap Indicator + Reorder Tip (W14) */}
+        <div className="flex items-center justify-between gap-2 px-1 text-[10px] font-black uppercase tracking-wider">
+          <span className={atCap ? 'text-amber-300' : 'text-white/70'}>
+            {atCap ? '3/3 Selected — Tap one to remove' : `${selected.length}/3 Selected`}
+          </span>
+          {selected.length > 1 && (
+            <span className="text-sky-300">Tap &ldquo;Race #1&rdquo; to reorder</span>
+          )}
+        </div>
+
         {/* Event Buttons */}
         <div className="space-y-2">
           {PLAYABLE_EVENT_ORDER.map((evId) => {
             const ev = PLAYABLE_EVENTS[evId];
             const idx = selected.indexOf(evId);
             const isPicked = idx !== -1;
-            const projLcm = computeProjectedCourseTime(career, evId, 'LCM');
+            const disabledAdd = !isPicked && atCap;
+            // Match exact post-confirmation starting stamina & taper formula so picker agrees with walkout seed (B17)
+            const previewEnergy = isPicked ? (energies[idx] ?? 70) : (energies[0] ?? 100);
+            const previewTaper = count === 1 ? 100 : count === 2 ? 95 : 88;
+            const projLcm = computeProjectedCourseTime(
+              { ...career, fatigue: 100 - previewEnergy, taperBonus: previewTaper },
+              evId,
+              'LCM'
+            );
             return (
+              <div key={evId} className="flex items-stretch gap-1.5">
               <button
-                key={evId}
                 type="button"
+                disabled={disabledAdd}
                 onClick={() => toggleEvent(evId)}
-                className={`touch-btn w-full rounded-2xl border-2 p-3 flex items-center justify-between gap-3 cursor-pointer transition-all active:scale-[0.98] ${
-                  isPicked ? 'shadow-lg' : 'opacity-80 hover:opacity-100'
+                className={`touch-btn flex-1 rounded-2xl border-2 p-3 flex items-center justify-between gap-3 transition-all ${
+                  disabledAdd
+                    ? 'opacity-40 cursor-not-allowed'
+                    : isPicked
+                      ? 'shadow-lg cursor-pointer active:scale-[0.98]'
+                      : 'opacity-85 hover:opacity-100 cursor-pointer active:scale-[0.98]'
                 }`}
                 style={
                   isPicked
@@ -147,10 +178,21 @@ export function OlympicScheduleModal({
                     className="omega-digits text-[10px] font-black uppercase px-2 py-0.5 rounded-full"
                     style={{ backgroundColor: theme.accent, color: theme.accentText }}
                   >
-                    {energies[idx]}% ENG
+                    {energies[idx]}% STM
                   </span>
                 )}
               </button>
+              {isPicked && idx > 0 && (
+                <button
+                  type="button"
+                  onClick={() => makeFirstEvent(evId)}
+                  className="touch-btn shrink-0 px-2.5 rounded-2xl border border-sky-300/50 bg-sky-500/20 text-sky-200 text-[9px] font-black uppercase tracking-wider cursor-pointer"
+                  title="Make this your opening Olympic race"
+                >
+                  Race #1
+                </button>
+              )}
+              </div>
             );
           })}
         </div>

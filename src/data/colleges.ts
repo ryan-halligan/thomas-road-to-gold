@@ -571,5 +571,9 @@ export function isCollegeOffered(
   powerPts: number,
   gpa: number
 ): boolean {
-  return powerPts >= college.minPowerPts && gpa >= college.minGpa;
+  // Compare rounded hundredths consistently with 2-decimal display (B14)
+  return (
+    powerPts >= college.minPowerPts &&
+    Math.round(gpa * 100) >= Math.round(college.minGpa * 100)
+  );
 }

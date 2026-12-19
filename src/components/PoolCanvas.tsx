@@ -6,6 +6,7 @@ import {
   formatSwimTime,
   getGapToMainRival,
   getLivePlayerRank,
+  getPlayerSwimmer,
   getStrokeForLength,
   stepRace,
   triggerActionButton,
@@ -22,6 +23,8 @@ interface PoolCanvasProps {
   raceVersion: number;
   onFinish: (state: RaceState) => void;
   theme?: StageTheme;
+  /** When true, freezes RAF simulation, audio loop, and keyboard listeners (B06/B23) */
+  paused?: boolean;
 }
 
 interface HudSnapshot {
@@ -39,33 +42,60 @@ interface HudSnapshot {
   laneCount: number;
   playerLaneNumber: number;
   stamina: number;
+  startingStamina: number;
   combo: number;
   expectedSide: 'L' | 'R' | null;
   stumbling: boolean;
   tapRate: number;
   turnWindowOpen: boolean;
   turnInGoldWindow: boolean;
+  turnsGold: number;
+  totalTurns: number;
   isFinalLength: boolean;
+  isBackstrokeStart: boolean;
   reactionTimeSec: number | null;
   underwater: boolean;
+  nextStrokeLabel: string | null;
   rivalGap: { name: string; gapSec: number } | null;
   lastSplitText: string | null;
   isTaperPeaked: boolean;
   heavyLegsActive: boolean;
   photoFinishActive: boolean;
   eventLabel: string;
+  compactEventLabel: string;
   meetTitle: string;
+  meetVenue: string;
   strokeSwitchBanner: string | null;
 }
 
+function makeCompactEventLabel(eventLabel: string, course: 'SCY' | 'LCM'): string {
+  const short = eventLabel
+    .replace(/\s*\((SCY|LCM)\)\s*/i, '')
+    .replace(/Backstroke/i, 'BK')
+    .replace(/\bBack\b/i, 'BK')
+    .replace(/Freestyle/i, 'FR')
+    .replace(/\bFree\b/i, 'FR')
+    .replace(/Butterfly/i, 'FL')
+    .replace(/\bFly\b/i, 'FL')
+    .replace(/Individual Medley/i, 'IM')
+    .replace(/Leadoff/i, 'LO')
+    .trim();
+  return `${short} • ${course}`;
+}
+
 function buildHudSnapshot(s: RaceState): HudSnapshot {
-  const player = s.swimmers[s.playerLaneIndex];
+  const player = getPlayerSwimmer(s);
   const lastSplit =
     player.splits.length > 0 ? player.splits[player.splits.length - 1] : null;
   const distDone = Math.min(
     s.config.distanceYards,
     Math.round(player.progress * s.config.yardsPerVisualLength)
   );
+  const subtitleParts = s.config.subtitle.split('•').map((p) => p.trim()).filter(Boolean);
+  const meetVenue =
+    subtitleParts.length > 1
+      ? subtitleParts[subtitleParts.length - 1]
+      : s.config.subtitle;
   return {
     phase: s.phase,
     officialClockSec: s.officialClockSec,
@@ -81,15 +111,27 @@ function buildHudSnapshot(s: RaceState): HudSnapshot {
     laneCount: s.config.laneCount,
     playerLaneNumber: s.config.playerLaneNumber,
     stamina: player.stamina,
+    startingStamina: Math.max(35, Math.min(100, s.config.startingStamina ?? 100)),
     combo: s.tracker.combo,
     expectedSide: s.expectedSide,
     stumbling: s.stumbleTimer > 0,
     tapRate: s.currentTapRate,
     turnWindowOpen: s.turnWindowOpen,
     turnInGoldWindow: s.turnInGoldWindow,
+    turnsGold: s.tracker.turnsGold,
+    totalTurns: Math.max(0, s.config.visualLengths - 1),
     isFinalLength: player.lengthIndex >= s.config.visualLengths - 1,
+    isBackstrokeStart: s.isBackstrokeStart,
     reactionTimeSec: player.reactionTimeSec,
     underwater: player.underwater,
+    nextStrokeLabel:
+      s.config.strokeProfile === 'im' && player.lengthIndex < s.config.visualLengths - 1
+        ? (player.lengthIndex === 0
+            ? 'BACK'
+            : player.lengthIndex === 1
+              ? 'BREAST'
+              : 'FREE')
+        : null,
     rivalGap: getGapToMainRival(s),
     lastSplitText: lastSplit
       ? `${lastSplit.distanceLabel}: ${formatSwimTime(lastSplit.officialTimeSec)}`
@@ -98,7 +140,9 @@ function buildHudSnapshot(s: RaceState): HudSnapshot {
     heavyLegsActive: s.heavyLegsActive,
     photoFinishActive: s.photoFinishActive,
     eventLabel: s.config.eventLabel,
+    compactEventLabel: makeCompactEventLabel(s.config.eventLabel, s.config.poolCourse),
     meetTitle: s.config.title,
+    meetVenue,
     strokeSwitchBanner: s.strokeSwitchBanner,
   };
 }
@@ -464,11 +508,14 @@ export function PoolCanvas({
   raceVersion,
   onFinish,
   theme = DYNAMO_THEME,
+  paused = false,
 }: PoolCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const finishNotifiedRef = useRef(false);
   const themeRef = useRef(theme);
   themeRef.current = theme;
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
 
   const [hud, setHud] = useState<HudSnapshot>(() =>
     buildHudSnapshot(raceStateRef.current)
@@ -482,7 +529,7 @@ export function PoolCanvas({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.repeat) return;
+      if (pausedRef.current || e.repeat) return;
       swimAudio.unlock();
       const code = e.code;
       const state = raceStateRef.current;
@@ -557,7 +604,7 @@ export function PoolCanvas({
       ctx.scale(dpr, dpr);
 
       // Pack 1: Subtle dynamic broadcast camera zoom-in on SET + horizontal tracking pan!
-      const playerCam = state.swimmers[state.playerLaneIndex];
+      const playerCam = getPlayerSwimmer(state);
       const playerVisX = playerCam
         ? playerCam.direction === 1
           ? playerCam.lengthProgress
@@ -637,20 +684,23 @@ export function PoolCanvas({
       ctx.fill();
       ctx.stroke();
 
-      const clockFontSize = Math.max(11, Math.min(15, boardH * 0.48));
-      ctx.font = `900 ${clockFontSize}px ui-monospace, monospace`;
+      // Single clock source of truth (B28): canvas board shows lap/course context, top Omega HUD owns live clock
+      const ctxFontSize = Math.max(9.5, Math.min(12.5, boardH * 0.4));
+      ctx.font = `900 ${ctxFontSize}px ui-monospace, monospace`;
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#FFFFFF';
-      const clockText = formatSwimTime(state.officialClockSec);
-      ctx.fillText(clockText, boardX + boardW - 10, boardY + boardH * 0.5);
+      ctx.fillStyle = '#FDE047';
+      const activeSw = getPlayerSwimmer(state);
+      const lapNum = Math.min(state.config.visualLengths, (activeSw?.lengthIndex ?? 0) + 1);
+      const boardRightText = `LAP ${lapNum}/${state.config.visualLengths} • ${state.config.poolCourse}`;
+      ctx.fillText(boardRightText, boardX + boardW - 10, boardY + boardH * 0.5);
 
-      // Cap left meet title width to strictly avoid colliding with the right-aligned race clock!
+      // Cap left meet title width to strictly avoid colliding with the right-aligned lap badge!
       const titleFontSize = Math.max(8.5, Math.min(11, boardH * 0.34));
       ctx.font = `900 ${titleFontSize}px system-ui, sans-serif`;
       ctx.textAlign = 'left';
       ctx.fillStyle = activeTheme.accent;
-      const maxTitleW = Math.max(60, boardW - 108);
+      const maxTitleW = Math.max(60, boardW - 128);
       let titleText = state.config.title.toUpperCase();
       if (ctx.measureText(titleText).width > maxTitleW) {
         while (titleText.length > 4 && ctx.measureText(`${titleText}…`).width > maxTitleW) {
@@ -757,8 +807,9 @@ export function PoolCanvas({
         ctx.stroke();
       }
 
-      // 15m Underwater breakout guide lines
-      for (const xMark of [0.25, 0.75]) {
+      // 15m Underwater breakout guide lines (LCM 50m = 0.30/0.70, SCY 25yd = 0.25/0.75 — B34)
+      const markerFrac = state.config.poolCourse === 'LCM' ? 0.3 : 0.25;
+      for (const xMark of [markerFrac, 1 - markerFrac]) {
         const topM = project(0, xMark);
         const botM = project(laneCount, xMark);
         ctx.setLineDash([4, 4]);
@@ -832,8 +883,8 @@ export function PoolCanvas({
           ctx.restore();
         }
 
-        // Draw swimmer in lane `i` (True Backstroke in-water start vs Block Dive arc!)
-        const swimmer = state.swimmers[i];
+        // Draw swimmer in lane `i` strictly by physical laneIndex (B01!)
+        const swimmer = state.swimmers.find((sw) => sw.laneIndex === i);
         if (swimmer) {
           const visualX =
             swimmer.direction === 1 ? swimmer.lengthProgress : 1 - swimmer.lengthProgress;
@@ -939,7 +990,7 @@ export function PoolCanvas({
       }
 
       // ===== 8. CONTRACTING WALL FLIP-TURN TIMING RING =====
-      const player = state.swimmers[state.playerLaneIndex];
+      const player = getPlayerSwimmer(state);
       if (state.turnWindowOpen && player && !player.finished) {
         const wallPt = project(
           player.laneIndex + 0.5,
@@ -948,33 +999,45 @@ export function PoolCanvas({
         );
         const inGold = state.turnInGoldWindow;
         const outerR = Math.max(12, 48 - state.turnRingProgress * 32) * wallPt.scale;
+        const GOLD_COLOR = '#FACC15'; // Unified championship gold across all school themes (B10)
+        // Shift target circle slightly inside the wall so ring never blends into lane labels (W03)
+        const targetX = wallPt.x + (player.direction === 1 ? -10 : 10) * wallPt.scale;
 
         ctx.save();
-        ctx.strokeStyle = inGold ? activeTheme.accent : '#FFFFFF';
+        ctx.strokeStyle = inGold ? GOLD_COLOR : 'rgba(255,255,255,0.9)';
         ctx.lineWidth = inGold ? 3.5 : 2;
         ctx.beginPath();
-        ctx.arc(wallPt.x, wallPt.y, 16 * wallPt.scale, 0, Math.PI * 2);
+        ctx.arc(targetX, wallPt.y, 16 * wallPt.scale, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.strokeStyle = inGold ? activeTheme.accent : '#38BDF8';
+        ctx.strokeStyle = inGold ? GOLD_COLOR : '#38BDF8';
         ctx.lineWidth = inGold ? 4.5 : 3;
         ctx.beginPath();
-        ctx.arc(wallPt.x, wallPt.y, outerR, 0, Math.PI * 2);
+        ctx.arc(targetX, wallPt.y, outerR, 0, Math.PI * 2);
         ctx.stroke();
 
         if (inGold) {
-          ctx.fillStyle = `${activeTheme.accent}44`;
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.30)';
           ctx.beginPath();
-          ctx.arc(wallPt.x, wallPt.y, 24 * wallPt.scale, 0, Math.PI * 2);
+          ctx.arc(targetX, wallPt.y, 24 * wallPt.scale, 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.font = '900 10px system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillStyle = activeTheme.accent;
+        ctx.fillStyle = inGold ? GOLD_COLOR : '#BAE6FD';
         ctx.strokeStyle = 'rgba(0,0,0,0.85)';
         ctx.lineWidth = 3;
-        ctx.strokeText('TURN!', wallPt.x, wallPt.y - 24 * wallPt.scale);
-        ctx.fillText('TURN!', wallPt.x, wallPt.y - 24 * wallPt.scale);
+        const isTouchTurn =
+          state.currentStroke === 'butterfly' || state.currentStroke === 'breaststroke';
+        const ringLabel = inGold
+          ? isTouchTurn
+            ? 'TOUCH!'
+            : 'TURN NOW!'
+          : state.config.strokeProfile === 'im' && player.lengthIndex < state.config.visualLengths - 1
+            ? `NEXT: ${player.lengthIndex === 0 ? 'BACK' : player.lengthIndex === 1 ? 'BREAST' : 'FREE'}`
+            : 'READY';
+        ctx.strokeText(ringLabel, targetX, wallPt.y - 24 * wallPt.scale);
+        ctx.fillText(ringLabel, targetX, wallPt.y - 24 * wallPt.scale);
         ctx.restore();
       }
 
@@ -1034,16 +1097,18 @@ export function PoolCanvas({
     const tick = (now: number) => {
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
-      animTime += dt;
-      accumulator += dt;
 
       const state = raceStateRef.current;
-      while (accumulator >= FIXED_DT) {
-        stepRace(state, FIXED_DT);
-        accumulator -= FIXED_DT;
+      if (!pausedRef.current) {
+        animTime += dt;
+        accumulator += dt;
+        while (accumulator >= FIXED_DT) {
+          stepRace(state, FIXED_DT);
+          accumulator -= FIXED_DT;
+        }
+        drainSoundQueue(state.soundQueue);
       }
 
-      drainSoundQueue(state.soundQueue);
       renderArena(state);
 
       hudTimer += dt;
@@ -1091,13 +1156,19 @@ export function PoolCanvas({
     (hud.phase === 'racing' && hud.reactionTimeSec === null);
   const actionLabel =
     hud.phase === 'ready'
-      ? 'START'
+      ? hud.isBackstrokeStart
+        ? 'GRIPS'
+        : 'START'
       : hud.phase === 'set'
         ? 'HOLD...'
         : hud.reactionTimeSec === null
-          ? 'DIVE!'
+          ? hud.isBackstrokeStart
+            ? 'PUSH!'
+            : 'DIVE!'
           : hud.turnInGoldWindow
-            ? 'TURN NOW!'
+            ? hud.currentStroke === 'butterfly' || hud.currentStroke === 'breaststroke'
+              ? 'TOUCH!'
+              : 'TURN NOW!'
             : hud.turnWindowOpen
               ? 'READY'
               : hud.underwater
@@ -1134,10 +1205,10 @@ export function PoolCanvas({
                 style={{ backgroundColor: strokeProf.color }}
               />
               <span
-                className="text-[11px] font-black uppercase tracking-wider truncate"
+                className="text-[11px] font-black uppercase tracking-wider whitespace-nowrap truncate"
                 style={{ color: theme.accent }}
               >
-                {hud.eventLabel}
+                {hud.compactEventLabel}
               </span>
             </div>
             <div className="flex items-center flex-nowrap overflow-hidden whitespace-nowrap gap-1.5 mt-0.5 h-[18px] text-[11px] text-white/80 font-semibold">
@@ -1221,10 +1292,18 @@ export function PoolCanvas({
                       : 'linear-gradient(90deg, #D97706, #FACC15)',
               }}
             />
-            {/* Moving ideal pace target tick (100% -> 10% across race!) */}
+            {/* Moving ideal pace target tick scaled from actual startingStamina -> 12% (B22) */}
             <div
               className="absolute top-0 bottom-0 w-1 -ml-0.5 bg-white shadow-[0_0_6px_rgba(255,255,255,0.95)] pointer-events-none"
-              style={{ left: `${Math.max(10, Math.min(98, 100 - hud.progressFraction * 90))}%` }}
+              style={{
+                left: `${Math.max(
+                  12,
+                  Math.min(
+                    hud.startingStamina,
+                    hud.startingStamina - hud.progressFraction * Math.max(0, hud.startingStamina - 12)
+                  )
+                )}%`,
+              }}
               title="Ideal Stamina Pace"
             />
           </div>
@@ -1264,24 +1343,44 @@ export function PoolCanvas({
           </div>
         )}
 
-        {/* Prominent Color-Coded IM Live Stroke Pill */}
+        {/* Anticipatory 4-Pill 200 IM Stroke Progression Strip (W05) */}
         {hud.isIM && hud.phase === 'racing' && (
-          <div
-            className="absolute top-2 left-1/2 -translate-x-1/2 px-3.5 py-1 rounded-full border-2 text-[11px] font-black uppercase tracking-wider shadow-xl pointer-events-none whitespace-nowrap"
-            style={{
-              backgroundColor: 'rgba(4, 10, 18, 0.9)',
-              borderColor: strokeProf.color,
-              color: strokeProf.color,
-              boxShadow: `0 0 16px ${strokeProf.color}55`,
-            }}
-          >
-            {hud.currentStroke === 'butterfly'
-              ? `🦋 LAP ${hud.currentLength}: BUTTERFLY`
-              : hud.currentStroke === 'backstroke'
-                ? `🔄 LAP ${hud.currentLength}: BACKSTROKE`
-                : hud.currentStroke === 'breaststroke'
-                  ? `🐸 LAP ${hud.currentLength}: BREASTSTROKE`
-                  : `⚡ LAP ${hud.currentLength}: FREESTYLE`}
+          <div className="absolute top-2 left-1/2 -translate-x-1/2 flex items-center gap-1 px-2 py-1 rounded-full bg-black/82 border border-white/20 shadow-xl pointer-events-none whitespace-nowrap">
+            {(
+              [
+                ['butterfly', 'FLY'],
+                ['backstroke', 'BACK'],
+                ['breaststroke', 'BREAST'],
+                ['freestyle', 'FREE'],
+              ] as const
+            ).map(([id, label], idx) => {
+              const active = hud.currentStroke === id;
+              const done = idx < hud.currentLength - 1;
+              return (
+                <span key={id} className="flex items-center gap-1">
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wide ${
+                      active
+                        ? 'text-slate-950 shadow-sm'
+                        : done
+                          ? 'bg-white/15 text-white/55'
+                          : 'text-white/60'
+                    }`}
+                    style={active ? { backgroundColor: strokeProf.color } : undefined}
+                  >
+                    {label}
+                  </span>
+                  {idx < 3 && <span className="text-[8px] text-white/35">→</span>}
+                </span>
+              );
+            })}
+          </div>
+        )}
+
+        {/* On-Swimmer Gold Turn Celebration Badge during underwater breakout (W03) */}
+        {hud.phase === 'racing' && hud.underwater && hud.currentLength > 1 && hud.turnsGold > 0 && (
+          <div className="absolute top-11 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 border border-white text-[10px] font-black uppercase tracking-wider shadow-lg pointer-events-none whitespace-nowrap">
+            🥇 GOLD {hud.turnsGold}/{hud.totalTurns}!
           </div>
         )}
 
@@ -1315,7 +1414,7 @@ export function PoolCanvas({
               className="text-[11px] font-black uppercase tracking-[0.2em] mb-1"
               style={{ color: theme.accent }}
             >
-              Lane {hud.playerLaneNumber} • {theme.venueTag}
+              Lane {hud.playerLaneNumber} • {hud.meetVenue}
             </div>
             <div className="text-xl sm:text-2xl font-black text-white leading-tight">
               {hud.meetTitle}
@@ -1336,34 +1435,35 @@ export function PoolCanvas({
                 boxShadow: `0 0 24px ${theme.accent}66`,
               }}
             >
-              STEP ONTO BLOCKS
+              {hud.isBackstrokeStart ? 'GRAB THE GRIPS' : 'STEP ONTO BLOCKS'}
             </button>
           </div>
         )}
       </div>
 
-      {/* Simple Pure-Sprinter Alternating Status Strip (NO drifting sweet-spot bar!) */}
+      {/* Simple Pure-Sprinter Alternating Status Strip — locked single-line height at 375px (B11) */}
       <div
-        className="flex items-center justify-between px-3 py-1.5 rounded-lg border text-[10px] font-black uppercase tracking-wider"
+        className="h-7 shrink-0 flex items-center justify-between px-2.5 rounded-lg border text-[10px] font-black uppercase tracking-wider overflow-hidden"
         style={{ backgroundColor: theme.surface, borderColor: 'rgba(255,255,255,0.12)' }}
       >
         <span
+          className="w-12 shrink-0 whitespace-nowrap text-left"
           style={{
             color:
               hud.expectedSide === 'L' || hud.expectedSide === null
-                ? theme.accent
+                ? '#FACC15'
                 : 'rgba(255,255,255,0.4)',
           }}
         >
-          {hud.expectedSide === 'L' ? `▶ TAP ${tapLabelL}` : tapLabelL}
+          {hud.expectedSide === 'L' ? `▶ ${strokeProf.isBreastGlide ? 'PULL' : 'L'}` : strokeProf.isBreastGlide ? 'PULL' : 'L'}
         </span>
 
         <span
-          className={`whitespace-nowrap truncate px-1 ${
+          className={`flex-1 min-w-0 text-center whitespace-nowrap truncate px-1 ${
             hud.stumbling
               ? 'text-red-300 animate-pulse'
               : hud.turnInGoldWindow
-                ? 'text-amber-300 animate-pulse'
+                ? 'text-[#FACC15] animate-pulse'
                 : hud.turnWindowOpen
                   ? 'text-sky-200'
                   : hud.stamina < 20
@@ -1384,31 +1484,40 @@ export function PoolCanvas({
           {hud.stumbling
             ? 'STUMBLE! ALTERNATE!'
             : hud.turnInGoldWindow
-              ? 'TURN NOW!'
+              ? hud.currentStroke === 'butterfly' || hud.currentStroke === 'breaststroke'
+                ? 'TOUCH & TURN!'
+                : 'TURN NOW!'
               : hud.turnWindowOpen
-                ? 'GET READY TO TURN...'
+                ? hud.nextStrokeLabel
+                  ? `NEXT: ${hud.nextStrokeLabel}`
+                  : 'READY TO TURN...'
                 : hud.stamina < 20
-                  ? '🔴 EASE OFF! RECOVER STAMINA'
+                  ? 'EASE OFF! RECOVER'
                   : hud.underwater
-                    ? '15m UNDERWATER SURGE'
+                    ? hud.turnsGold > 0 && hud.currentLength > 1
+                      ? `15m SURGE • GOLD ${hud.turnsGold}/${hud.totalTurns}`
+                      : '15m SURGE'
                     : hud.isFinalLength
-                      ? '🔥 SPRINT NOW! 5+ taps/s'
+                      ? hud.tapRate >= 4.6
+                        ? `🔥 HOLD IT! ${hud.tapRate.toFixed(1)}/s`
+                        : `BUILD TO 5/S! ${hud.tapRate.toFixed(1)}/s`
                       : hud.tapRate >= 4.6
-                        ? `🔥 KICK ${hud.tapRate.toFixed(1)}/s • White line = target`
+                        ? `🔥 KICK ${hud.tapRate.toFixed(1)}/s`
                         : hud.tapRate >= 2.8
-                          ? `🟢 CRUISE ${hud.tapRate.toFixed(1)}/s • White line = target`
-                          : 'White line = stamina target'}
+                          ? `🟢 CRUISE ${hud.tapRate.toFixed(1)}/s`
+                          : 'White line = target'}
         </span>
 
         <span
+          className="w-12 shrink-0 whitespace-nowrap text-right"
           style={{
             color:
               hud.expectedSide === 'R' || hud.expectedSide === null
-                ? theme.accent
+                ? '#FACC15'
                 : 'rgba(255,255,255,0.4)',
           }}
         >
-          {hud.expectedSide === 'R' ? `${tapLabelR} ◀` : tapLabelR}
+          {hud.expectedSide === 'R' ? `${strokeProf.isBreastGlide ? 'KICK' : 'R'} ◀` : strokeProf.isBreastGlide ? 'KICK' : 'R'}
         </span>
       </div>
 
@@ -1463,10 +1572,12 @@ export function PoolCanvas({
           style={
             actionHot
               ? {
-                  backgroundColor: theme.accent,
-                  color: theme.accentText,
+                  backgroundColor: hud.turnInGoldWindow ? '#FACC15' : theme.accent,
+                  color: hud.turnInGoldWindow ? '#0F172A' : theme.accentText,
                   borderColor: '#FFFFFF',
-                  boxShadow: `0 0 24px ${theme.accent}88`,
+                  boxShadow: hud.turnInGoldWindow
+                    ? '0 0 24px rgba(250,204,21,0.85)'
+                    : `0 0 24px ${theme.accent}88`,
                 }
               : actionReady
                 ? {

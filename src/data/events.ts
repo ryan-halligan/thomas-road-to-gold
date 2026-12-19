@@ -109,7 +109,7 @@ export const STORY_EVENTS: StoryEventCard[] = [
           composure: 3.0,
           gpa: 0.04,
           taperBonus: 10,
-          resultText: 'Best recovery afternoon all season. Morale sky-high!',
+          resultText: 'Best recovery afternoon all season. Composure sky-high!',
         },
       },
     ],

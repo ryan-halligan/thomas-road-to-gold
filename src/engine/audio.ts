@@ -6,6 +6,8 @@ class SwimAudioEngine {
   private roarGain: GainNode | null = null;
   private roarSrc: AudioBufferSourceNode | null = null;
   private muted: boolean = false;
+  /** B30: Never construct or start AudioContext before an explicit user gesture! */
+  private userUnlocked: boolean = false;
 
   constructor() {
     try {
@@ -36,7 +38,8 @@ class SwimAudioEngine {
 
   /** Must be called on a user gesture (pointerdown/keydown) to unlock iOS Safari audio */
   public unlock(): void {
-    if (this.muted) return;
+    this.userUnlocked = true;
+    if (this.muted || typeof window === 'undefined') return;
     try {
       if (!this.ctx) {
         const AudioCtx =
@@ -65,8 +68,7 @@ class SwimAudioEngine {
   }
 
   private ready(): AudioContext | null {
-    if (this.muted) return null;
-    if (!this.ctx) this.unlock();
+    if (this.muted || !this.userUnlocked) return null;
     if (!this.ctx || this.ctx.state !== 'running') return null;
     return this.ctx;
   }

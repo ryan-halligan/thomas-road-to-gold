@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import {
   HALLIGAN_FAMILY_LADDER,
   getCurrentFamilyRank,
@@ -19,10 +20,27 @@ export function FamilyLegacyModal({
   onClose,
 }: FamilyLegacyModalProps) {
   const thomasRank = getCurrentFamilyRank(powerPts, wonOlympicGold);
+  const nextTargetRef = useRef<HTMLDivElement>(null);
+
+  // Next relative Thomas is actively chasing (highest rank number still unpassed)
+  const nextTarget = [...HALLIGAN_FAMILY_LADDER]
+    .filter((m) => !isFamilyMemberPassed(m, powerPts, wonOlympicGold))
+    .sort((a, b) => b.rank - a.rank)[0] ?? null;
+
+  // Auto-scroll to next relative Thomas is chasing on open (W16)
+  useEffect(() => {
+    const t = setTimeout(() => {
+      nextTargetRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, 120);
+    return () => clearTimeout(t);
+  }, []);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 backdrop-blur-sm p-3 sm:p-5">
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Family Legacy Leaderboard"
         className="w-full max-w-lg max-h-[90dvh] flex flex-col rounded-2xl border-2 shadow-2xl overflow-hidden"
         style={{ backgroundColor: theme.bgDark, borderColor: theme.accent }}
       >
@@ -58,18 +76,38 @@ export function FamilyLegacyModal({
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-2">
+          {/* Live Next-Target Chase Banner (W16) */}
+          {nextTarget && (
+            <div
+              className="rounded-xl border px-3 py-2 text-center text-xs font-black omega-digits"
+              style={{
+                backgroundColor: `${theme.accent}18`,
+                borderColor: `${theme.accent}66`,
+                color: theme.accent,
+              }}
+            >
+              {nextTarget.requiresOlympicGold
+                ? `🥇 Win Brisbane 2032 Gold to take #1!`
+                : `🎯 ${Math.max(1, nextTarget.powerThreshold - powerPts)} pts to pass ${nextTarget.name}!`}
+            </div>
+          )}
+
           {HALLIGAN_FAMILY_LADDER.map((member) => {
             const passed = isFamilyMemberPassed(member, powerPts, wonOlympicGold);
             const isGoldSlot = Boolean(member.requiresOlympicGold);
+            const isNext = nextTarget?.id === member.id;
             return (
               <div
                 key={member.id}
+                ref={isNext ? nextTargetRef : undefined}
                 className={`rounded-xl border p-2.5 sm:p-3 flex items-center gap-3 ${
                   isGoldSlot && passed
                     ? 'border-amber-300 bg-amber-500/20'
-                    : passed
-                      ? 'border-emerald-400/50 bg-emerald-950/35'
-                      : 'border-white/12 bg-white/[0.04]'
+                    : isNext
+                      ? 'border-amber-300/80 bg-amber-500/10 ring-1 ring-amber-300/50'
+                      : passed
+                        ? 'border-emerald-400/50 bg-emerald-950/35'
+                        : 'border-white/12 bg-white/[0.04]'
                 }`}
               >
                 <div
@@ -96,7 +134,7 @@ export function FamilyLegacyModal({
                       </span>
                     )}
                   </div>
-                  <div className="text-[11px] font-semibold text-white/75 truncate">
+                  <div className="text-[11px] font-semibold text-white/75 leading-snug">
                     {member.schoolOrNote}
                   </div>
                   {member.highlight && (
