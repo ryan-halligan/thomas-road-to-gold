@@ -492,6 +492,12 @@ const OLYMPIC_EVENT_SPECIALISTS: Partial<Record<PlayableEventId, { lane: number;
     { lane: 7, name: 'Ryan Murphy', shortName: 'R. Murphy', team: 'USA' },
     { lane: 8, name: 'Xu Jiayu', shortName: 'X. Jiayu', team: 'CHN' },
   ],
+  '50-fr': [
+    { lane: 5, name: 'Cameron McEvoy', shortName: 'C. McEvoy', team: 'AUS' },
+    { lane: 6, name: 'Ben Proud', shortName: 'B. Proud', team: 'GBR' },
+    { lane: 7, name: 'Florent Manaudou', shortName: 'F. Manaudou', team: 'FRA' },
+    { lane: 8, name: 'Caeleb Dressel', shortName: 'C. Dressel', team: 'USA' },
+  ],
 };
 
 export function buildRivalsForMeet(
@@ -500,7 +506,7 @@ export function buildRivalsForMeet(
   meetLeaderTargetSec: number,
   college: CollegeDef | null
 ): RivalConfig[] {
-  const distScale = eventId === '100-bk' ? 0.48 : 1.0;
+  const distScale = eventId === '50-fr' ? 0.24 : eventId === '100-bk' ? 0.48 : 1.0;
   const specialists =
     meet.order === 13 ? OLYMPIC_EVENT_SPECIALISTS[eventId] ?? [] : [];
   return meet.rivals.map((r) => {

@@ -89,13 +89,16 @@ const PRACTICE_MODES: { id: PracticeMode; label: string }[] = [
   { id: 'uncle-tim', label: '🦋 Uncle Tim' },
 ];
 
+const SECRET_BOOST_KEY = 'thomas_rtg_secret_boost_v1';
+
 const PRACTICE_EVENTS: {
-  id: EventStrokeProfile | '100-bk';
+  id: EventStrokeProfile | '100-bk' | '50-fr';
   label: string;
   baseline: string;
 }[] = [
   { id: 'backstroke', label: '200 Back', baseline: '1:58.01' },
   { id: '100-bk', label: '100 Back', baseline: '54.90' },
+  { id: '50-fr', label: '50 Free ⚡', baseline: '23.45' },
   { id: 'freestyle', label: '200 Free', baseline: '1:53.06' },
   { id: 'butterfly', label: '200 Fly', baseline: '2:10.38' },
   { id: 'im', label: '200 IM', baseline: '2:03.21' },
@@ -109,6 +112,15 @@ export function App() {
   const [meta, setMeta] = useState<MetaProgress>(() => loadMetaProgress());
   const [muted, setMuted] = useState<boolean>(() => swimAudio.isMuted());
   const [musicTrack, setMusicTrack] = useState<MusicTrackId>(() => swimAudio.getMusicTrack());
+  const [secretBoost, setSecretBoost] = useState<boolean>(() => {
+    try {
+      return typeof localStorage !== 'undefined' && localStorage.getItem(SECRET_BOOST_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [secretToast, setSecretToast] = useState<string | null>(null);
+  const secretTapRef = useRef<{ count: number; lastTap: number }>({ count: 0, lastTap: 0 });
 
   // Modals & Intro
   const [showIntro, setShowIntro] = useState(false);
@@ -134,7 +146,7 @@ export function App() {
   const resumeRaceBtnRef = useRef<HTMLButtonElement>(null);
 
   // Practice Pool state
-  const [practiceEvent, setPracticeEvent] = useState<EventStrokeProfile | '100-bk'>('backstroke');
+  const [practiceEvent, setPracticeEvent] = useState<EventStrokeProfile | '100-bk' | '50-fr'>('backstroke');
   const [practiceMode, setPracticeMode] = useState<PracticeMode>('parker');
   const [practiceResult, setPracticeResult] = useState<RaceResult | null>(null);
   const [raceVersion, setRaceVersion] = useState(0);
@@ -148,21 +160,72 @@ export function App() {
     mode === 'career' && career ? getActiveStageKey(career) : 'dynamo';
   const theme = useStageTheme(activeStageKey, college?.theme ?? null);
 
+  const toggleSecretBoost = useCallback(() => {
+    setSecretBoost((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SECRET_BOOST_KEY, next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      swimAudio.unlock();
+      swimAudio.playFanfare(next ? 'gold' : 'cut');
+      setSecretToast(
+        next
+          ? '⚡ HALLIGAN TURBO BOOST: ON (+8% Speed, -25% Stamina)'
+          : '⚡ HALLIGAN TURBO BOOST: OFF (Authentic Balance)'
+      );
+      return next;
+    });
+  }, []);
+
+  const handleSecretAvatarTap = useCallback(() => {
+    const now = Date.now();
+    const prev = secretTapRef.current;
+    const nextCount = now - prev.lastTap <= 2500 ? prev.count + 1 : 1;
+    if (nextCount >= 5) {
+      secretTapRef.current = { count: 0, lastTap: 0 };
+      toggleSecretBoost();
+    } else {
+      secretTapRef.current = { count: nextCount, lastTap: now };
+    }
+  }, [toggleSecretBoost]);
+
+  useEffect(() => {
+    if (!secretToast) return;
+    const t = setTimeout(() => setSecretToast(null), 3200);
+    return () => clearTimeout(t);
+  }, [secretToast]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key.toLowerCase() !== 'g') return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      e.preventDefault();
+      toggleSecretBoost();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [toggleSecretBoost]);
+
   useEffect(() => {
     if (career) {
       saveCareerToStorage(career);
     }
   }, [career]);
 
-  // Delay story event popup by 380ms so the floating +SPEED/+PEAK pop shines first!
+  // Delay story event popup briefly so the floating +SPEED/+PEAK pop shines first (shorter on final turn so DIVE IN isn't blocked)
   useEffect(() => {
     if (career?.screen === 'hub' && career.activeEvent) {
       setDelayedEventVisible(false);
-      const timer = setTimeout(() => setDelayedEventVisible(true), 380);
+      const delayMs = career.trainingTurnsLeft === 0 ? 140 : 320;
+      const timer = setTimeout(() => setDelayedEventVisible(true), delayMs);
       return () => clearTimeout(timer);
     }
     setDelayedEventVisible(false);
-  }, [career?.activeEvent?.id, career?.screen]);
+  }, [career?.activeEvent?.id, career?.screen, career?.trainingTurnsLeft]);
 
   const anyOptionalModalOpen =
     showGearModal ||
@@ -354,7 +417,7 @@ export function App() {
   const dynamoRelayKey =
     career?.screen === 'relay-dynamo' ? `${career.createdAt}-dynamo` : null;
   const dynamoRelaySpec = useMemo(
-    () => (dynamoRelayKey && career ? buildDynamo400MedleyRelaySpec(career) : null),
+    () => (dynamoRelayKey && career ? buildDynamo400MedleyRelaySpec(career, secretBoost) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [dynamoRelayKey]
   );
@@ -362,7 +425,7 @@ export function App() {
   const olympicRelayKey =
     career?.screen === 'relay-olympic' ? `${career.createdAt}-olympic` : null;
   const olympicRelaySpec = useMemo(
-    () => (olympicRelayKey && career ? buildOlympic4x100MedleyRelaySpec(career) : null),
+    () => (olympicRelayKey && career ? buildOlympic4x100MedleyRelaySpec(career, secretBoost) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [olympicRelayKey]
   );
@@ -497,9 +560,9 @@ export function App() {
   }, [achievementToast]);
 
   const startPracticeRace = useCallback(
-    (evId: EventStrokeProfile | '100-bk', pMode: PracticeMode = practiceMode) => {
+    (evId: EventStrokeProfile | '100-bk' | '50-fr', pMode: PracticeMode = practiceMode) => {
       swimAudio.unlock();
-      const resolvedEvent: EventStrokeProfile | '100-bk' =
+      const resolvedEvent: EventStrokeProfile | '100-bk' | '50-fr' =
         pMode === 'uncle-tim' ? 'butterfly' : evId;
       setPracticeEvent(resolvedEvent);
       setPracticeMode(pMode);
@@ -507,10 +570,12 @@ export function App() {
 
       const cfg = createQuickEventVariant(resolvedEvent);
       cfg.seed = 20261218 + Math.floor(Date.now() % 10000);
+      cfg.secretBoost = secretBoost;
 
-      const evIdMap: Record<EventStrokeProfile | '100-bk', PlayableEventId> = {
+      const evIdMap: Record<EventStrokeProfile | '100-bk' | '50-fr', PlayableEventId> = {
         backstroke: '200-bk',
         '100-bk': '100-bk',
+        '50-fr': '50-fr',
         freestyle: '200-fr',
         butterfly: '200-fl',
         im: '200-im',
@@ -589,14 +654,18 @@ export function App() {
       setRaceVersion((v) => v + 1);
       setMode('practice');
     },
-    [practiceMode, meta.allTimePRsScy, career?.bestTimesScy]
+    [practiceMode, meta.allTimePRsScy, career?.bestTimesScy, secretBoost]
   );
 
   const handleLaunchCareerMeet = useCallback(() => {
-    // Reject launching a race while a story event card is active or pending (B05)
-    if (!career || career.activeEvent !== null) return;
+    if (!career) return;
+    // If a story event card is pending, reveal it immediately rather than ignoring the tap (V11)
+    if (career.activeEvent !== null) {
+      setDelayedEventVisible(true);
+      return;
+    }
     swimAudio.unlock();
-    const cfg = buildRaceConfigForMeet(career);
+    const cfg = buildRaceConfigForMeet(career, secretBoost);
     raceStateRef.current = createRaceState(cfg);
     setRaceVersion((v) => v + 1);
     if (career.meetOrder === 13) {
@@ -606,7 +675,7 @@ export function App() {
     setCareer((prev) =>
       prev && prev.activeEvent === null ? { ...prev, screen: 'racing' } : prev
     );
-  }, [career]);
+  }, [career, secretBoost]);
 
   const handleWalkOutComplete = useCallback(() => {
     setShowWalkout(false);
@@ -656,9 +725,10 @@ export function App() {
       career.nationalBranch === 'taiwan' && last.taiwanStandardSec
         ? last.taiwanStandardSec
         : (last.result.standings[1]?.officialTimeSec ?? last.result.officialTimeSec - 0.5);
-    const evMap: Record<PlayableEventId, EventStrokeProfile | '100-bk'> = {
+    const evMap: Record<PlayableEventId, EventStrokeProfile | '100-bk' | '50-fr'> = {
       '200-bk': 'backstroke',
       '100-bk': '100-bk',
+      '50-fr': '50-fr',
       '200-fr': 'freestyle',
       '200-fl': 'butterfly',
       '200-im': 'im',
@@ -669,6 +739,7 @@ export function App() {
     cfg.eventLabel = `${PLAYABLE_EVENTS[last.eventId].label} (${last.meet.course})`;
     cfg.poolCourse = last.meet.course;
     cfg.playerTargetTimeSec = Number(cutoffSec.toFixed(2));
+    cfg.secretBoost = secretBoost;
     cfg.rivals = cfg.rivals.map((r, i) => ({
       ...r,
       targetTimeSec: Number((cutoffSec + (i === 0 ? 0 : (i - 1) * 0.45)).toFixed(2)),
@@ -678,7 +749,7 @@ export function App() {
     setPracticeResult(null);
     setRaceVersion((v) => v + 1);
     setMode('practice');
-  }, [career?.lastMeetResult]);
+  }, [career?.lastMeetResult, secretBoost]);
 
   const handleSwitchEvent = useCallback((evId: PlayableEventId) => {
     if (career?.activeEvent !== null && career?.activeEvent !== undefined) return;
@@ -745,6 +816,10 @@ export function App() {
   const handleAdvanceAfterMeet = useCallback(() => {
     swimAudio.unlock();
     swimAudio.playClick();
+    setShowWalkout(false);
+    setShowRelayWalkout(false);
+    setWalkoutRelayDone(false);
+    setShowAbandonRaceConfirm(false);
     setCareer((prev) => (prev ? advanceAfterMeet(prev) : prev));
   }, []);
 
@@ -953,16 +1028,16 @@ export function App() {
         </div>
 
         <div className="max-w-md mx-auto w-full my-auto flex flex-col items-center text-center gap-4 py-4">
-          <div className="relative">
+          <div className="relative cursor-pointer select-none" onClick={handleSecretAvatarTap}>
             <div className="absolute -inset-2 rounded-full bg-[#D6E800]/20 blur-xl" />
             <PortraitAvatar
               portraitKey="dynamo"
               alt="Thomas Halligan - Road to Gold"
-              borderColor="#D6E800"
+              borderColor={secretBoost ? '#FACC15' : '#D6E800'}
               className="relative w-32 h-32 sm:w-36 sm:h-36 shadow-2xl"
             />
             <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#D6E800] text-[#062C1B] border-2 border-[#063621] py-0.5 px-3 text-[10px] tracking-widest font-black">
-              LANE 04
+              {secretBoost ? '⚡ LANE 04' : 'LANE 04'}
             </span>
           </div>
 
@@ -1104,6 +1179,11 @@ export function App() {
           </div>
         )}
 
+        {secretToast && (
+          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[80] safe-bottom px-4 py-2 rounded-2xl border-2 border-amber-300 bg-[#05070A] shadow-[0_0_24px_rgba(250,204,21,0.5)] text-xs font-black tracking-wide text-amber-200 text-center pointer-events-none">
+            {secretToast}
+          </div>
+        )}
         {showLegacyShop && (
           <LegacyShopModal
             meta={meta}
@@ -1133,12 +1213,14 @@ export function App() {
         >
           <div className="max-w-4xl mx-auto flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <PortraitAvatar
-                portraitKey="dynamo"
-                alt="Thomas Halligan"
-                borderColor={theme.accent}
-                className="w-9 h-9"
-              />
+              <div className="cursor-pointer select-none shrink-0" onClick={handleSecretAvatarTap}>
+                <PortraitAvatar
+                  portraitKey="dynamo"
+                  alt="Thomas Halligan"
+                  borderColor={secretBoost ? '#FACC15' : theme.accent}
+                  className="w-9 h-9"
+                />
+              </div>
               <div className="min-w-0">
                 <h1 className="text-sm sm:text-base font-black text-white truncate">
                   PRACTICE <span style={{ color: theme.accent }}>POOL</span>
@@ -1245,8 +1327,14 @@ export function App() {
           />
         </main>
 
+        {secretToast && (
+          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[80] safe-bottom px-4 py-2 rounded-2xl border-2 border-amber-300 bg-[#05070A] shadow-[0_0_24px_rgba(250,204,21,0.5)] text-xs font-black tracking-wide text-amber-200 text-center pointer-events-none">
+            {secretToast}
+          </div>
+        )}
         {practiceResult && (
           <RaceResultsModal
+            key={`practice-${raceVersion}`}
             title="Practice Results"
             eventLabel={raceStateRef.current.config.eventLabel}
             result={practiceResult}
@@ -1339,11 +1427,11 @@ export function App() {
         <div className="max-w-4xl mx-auto flex items-center justify-between gap-1.5">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
             {/* Always-visible unmistakable AGE badge top-left! */}
-            <div className="relative shrink-0">
+            <div className="relative shrink-0 cursor-pointer select-none" onClick={handleSecretAvatarTap}>
               <PortraitAvatar
                 portraitKey={theme.portraitKey}
                 alt={`Thomas Halligan - ${theme.name}`}
-                borderColor={theme.accent}
+                borderColor={secretBoost ? '#FACC15' : theme.accent}
                 className="w-9 h-9 sm:w-10 sm:h-10"
               />
               <span
@@ -1434,9 +1522,15 @@ export function App() {
       </header>
 
       {/* Bottom-stacked celebratory toasts — never cover Meet Card header or PoolCanvas (V9.1) */}
-      {((achievementToast && !isInActiveRace && !anyOptionalModalOpen) ||
+      {(secretToast ||
+        (achievementToast && !isInActiveRace && !anyOptionalModalOpen) ||
         (canShowHubToasts && (career.pendingGearToast || career.pendingFamilyToast))) && (
         <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 safe-bottom w-full max-w-[calc(100vw-24px)] flex flex-col items-center gap-2 pointer-events-none">
+          {secretToast && (
+            <div className="px-4 py-2 rounded-2xl border-2 border-amber-300 bg-[#05070A] shadow-[0_0_24px_rgba(250,204,21,0.5)] text-xs font-black tracking-wide text-amber-200 text-center leading-snug">
+              {secretToast}
+            </div>
+          )}
           {canShowHubToasts && career.pendingFamilyToast && (
             <div
               className="px-4 py-2 rounded-2xl border-2 shadow-2xl text-xs sm:text-sm font-black tracking-wide text-center leading-snug"
@@ -1559,6 +1653,8 @@ export function App() {
           theme={theme}
           trainingLocked={Boolean(career.activeEvent)}
           externalPopBanner={eventPopBanner}
+          secretBoostActive={secretBoost}
+          onAvatarSecretTap={handleSecretAvatarTap}
           onTrain={handleTraining}
           onRace={handleLaunchCareerMeet}
           onSwitchEvent={handleSwitchEvent}
@@ -2036,6 +2132,7 @@ export function App() {
       {/* MEET RESULT MODAL */}
       {career.screen === 'meet-result' && career.lastMeetResult && (
         <RaceResultsModal
+          key={`meet-${career.lastMeetResult.meet.id}-${career.lastMeetResult.eventId}-${career.meetHistory.length}`}
           title={career.lastMeetResult.meet.shortName}
           eventLabel={`${PLAYABLE_EVENTS[career.lastMeetResult.eventId].label} (${career.lastMeetResult.meet.course})`}
           result={career.lastMeetResult.result}

@@ -1840,32 +1840,42 @@ export function PoolCanvas({
             className="absolute bottom-2 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-black/82 border text-[10px] sm:text-xs font-black tracking-wide whitespace-nowrap pointer-events-none"
             style={{ borderColor: theme.accent, color: theme.accent }}
           >
-            Alternate L/R • Cruise at 3–4 taps/s
+            {hud.totalDistance === 50
+              ? 'ALL-OUT 50 SPRINT! HAMMER L/R NONSTOP!'
+              : 'Alternate L/R • Cruise at 3–4 taps/s'}
           </div>
         )}
 
         {hud.phase === 'ready' && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center-safe overflow-y-auto bg-black/55 backdrop-blur-[1px] p-3 text-center [&>*]:shrink-0">
+          <div className="absolute inset-0 flex flex-col items-center justify-center-safe overflow-y-auto bg-black/60 backdrop-blur-[1px] p-2 sm:p-3 text-center [&>*]:shrink-0">
             <div
-              className="text-[11px] font-black uppercase tracking-[0.2em] mb-1"
+              className="text-[10px] sm:text-[11px] font-black uppercase tracking-[0.2em] mb-0.5"
               style={{ color: theme.accent }}
             >
               Lane {hud.playerLaneNumber} • {hud.meetVenue}
             </div>
-            <div className="text-xl sm:text-2xl font-black text-white leading-tight">
+            <div className="text-lg sm:text-2xl font-black text-white leading-tight">
               {hud.meetTitle}
             </div>
-            <div className="mt-2 rounded-xl border border-white/15 bg-slate-950/80 px-3 py-2 text-xs font-semibold leading-relaxed">
+            <div className="mt-1.5 rounded-xl border border-white/15 bg-slate-950/80 px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold leading-snug">
               <span className="sm:hidden">Tap center on the horn · Alternate L / R</span>
               <span className="hidden sm:inline">Space on the horn · Alternate ← / →</span>
-              <div>Cruise 3–4/s · Last 50 <strong className="text-amber-300">5+/s</strong></div>
-              <div className="text-amber-300 font-black">
-                <span className="sm:hidden">Tap center</span><span className="hidden sm:inline">Press Space</span> when the wall ring turns gold
-              </div>
+              {hud.totalDistance === 50 ? (
+                <div className="text-amber-300 font-black">
+                  50 FREE SPLASH &amp; DASH — ALL-OUT SPRINT!
+                </div>
+              ) : (
+                <>
+                  <div>Cruise 3–4/s · Last 50 <strong className="text-amber-300">5+/s</strong></div>
+                  <div className="text-amber-300 font-black">
+                    <span className="sm:hidden">Tap center</span><span className="hidden sm:inline">Press Space</span> when the wall ring turns gold
+                  </div>
+                </>
+              )}
             </div>
 
             {/* V8 Director's Cut Idea 1: 1-Line Ready-Room Rival Trash Talk / Encouragement */}
-            <div className="mt-2 px-3 py-1 rounded-full bg-black/55 border border-white/20 text-[10px] sm:text-[11px] font-bold italic text-amber-200 max-w-sm leading-snug">
+            <div className="mt-1.5 px-2.5 py-0.5 rounded-full bg-black/55 border border-white/20 text-[10px] font-bold italic text-amber-200 max-w-sm leading-snug">
               <span className="not-italic font-black uppercase text-white/75 mr-1">
                 {readyQuote.speaker}:
               </span>
@@ -1873,7 +1883,7 @@ export function PoolCanvas({
             </div>
 
             {/* V7: 1-Tap Pre-Race Strategy Selector (defaults to Balanced) */}
-            <div className="mt-3 flex items-center justify-center gap-1.5 flex-wrap">
+            <div className="mt-2 flex items-center justify-center gap-1.5 flex-wrap">
               {(
                 [
                   ['front-run', '🔥 Front-Run', '+4% Early'],
@@ -1892,7 +1902,7 @@ export function PoolCanvas({
                       setRaceStrategy(raceStateRef.current, strat);
                       setHud(buildHudSnapshot(raceStateRef.current));
                     }}
-                    className={`touch-btn px-2.5 py-1.5 rounded-xl border text-[10px] font-black uppercase tracking-wide cursor-pointer transition-all ${
+                    className={`touch-btn px-2 py-1 rounded-xl border text-[10px] font-black uppercase tracking-wide cursor-pointer transition-all ${
                       active
                         ? 'bg-amber-300 text-slate-950 border-white shadow-md'
                         : 'bg-black/45 text-white/85 border-white/25 hover:bg-black/65'
@@ -1913,7 +1923,7 @@ export function PoolCanvas({
                 swimAudio.unlock();
                 triggerActionButton(raceStateRef.current);
               }}
-              className="touch-btn mt-3 px-7 py-3 rounded-full font-black text-base tracking-wide cursor-pointer transition-transform active:scale-95 shadow-xl"
+              className="touch-btn mt-2 px-6 py-2.5 rounded-full font-black text-sm sm:text-base tracking-wide cursor-pointer transition-transform active:scale-95 shadow-xl"
               style={{
                 backgroundColor: theme.accent,
                 color: theme.accentText,

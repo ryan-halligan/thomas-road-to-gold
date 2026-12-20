@@ -27,6 +27,14 @@ export const EVENT_CUT_LADDERS: Record<PlayableEventId, TimeCutStandard[]> = {
     { id: 'trials', label: 'Olympic Trials', shortLabel: 'Trials', scySec: 46.85 },
     { id: 'olympic-gold', label: 'Olympic Gold Std', shortLabel: 'Gold Std', scySec: 45.2 },
   ],
+  '50-fr': [
+    { id: 'aaaa', label: 'AAAA', shortLabel: 'AAAA', scySec: 22.69 },
+    { id: 'futures', label: 'TYR Futures', shortLabel: 'Futures', scySec: 21.79 },
+    { id: 'winter-jr', label: 'Winter Juniors', shortLabel: 'Winter Jr', scySec: 20.89 },
+    { id: 'ncaa-a', label: 'NCAA A Cut', shortLabel: 'NCAA A', scySec: 19.79 },
+    { id: 'trials', label: 'Olympic Trials', shortLabel: 'Trials', scySec: 19.45 },
+    { id: 'olympic-gold', label: 'Olympic Gold Std', shortLabel: 'Gold Std', scySec: 18.7 },
+  ],
   '200-fr': [
     { id: 'aaaa', label: 'AAAA', shortLabel: 'AAAA', scySec: 109.99 },
     { id: 'futures', label: 'TYR Futures', shortLabel: 'Futures', scySec: 104.99 },

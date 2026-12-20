@@ -1,14 +1,14 @@
 import type { EventStrokeProfile, StrokeId } from './raceEngine';
 
-export type PlayableEventId = '200-bk' | '100-bk' | '200-fr' | '200-im' | '200-fl';
+export type PlayableEventId = '200-bk' | '100-bk' | '50-fr' | '200-fr' | '200-im' | '200-fl';
 export type TrainingFocusId = 'yardage' | 'power' | 'underwaters' | 'taper' | 'academics';
 
 export interface EventDefinition {
   id: PlayableEventId;
   label: string;
   shortLabel: string;
-  distanceYards: 100 | 200;
-  visualLengths: 2 | 4;
+  distanceYards: 50 | 100 | 200;
+  visualLengths: 1 | 2 | 4;
   yardsPerVisualLength: 50;
   strokeProfile: EventStrokeProfile;
   primaryStroke: StrokeId;
@@ -158,8 +158,9 @@ export const BALANCE = {
     underwatersWeight: 0.08,
     composureWeight: 0.05,
     strokePrimaryWeight: 0.16,
-    /** Fraction of max 200yd drop applied to 100yd races */
+    /** Fraction of max 200yd drop applied to 100yd & 50yd races */
     distanceScale100: 0.48,
+    distanceScale50: 0.24,
   },
 
   /** Act advancement passive season-growth bumps (realistic teenage/college progression) */
@@ -229,6 +230,22 @@ export const PLAYABLE_EVENTS: Record<PlayableEventId, EventDefinition> = {
     lcmFactor: 1.146,
     baselinePowerPts: 668,
   },
+  '50-fr': {
+    id: '50-fr',
+    label: '50 Freestyle',
+    shortLabel: '50 FR',
+    distanceYards: 50,
+    visualLengths: 1,
+    yardsPerVisualLength: 50,
+    strokeProfile: 'freestyle',
+    primaryStroke: 'freestyle',
+    gameplayTargetSec: 9.5,
+    baselineScySec: 23.45,
+    olympicGoldScySec: 18.75,
+    trialsCutScySec: 19.45,
+    lcmFactor: 1.125,
+    baselinePowerPts: 635,
+  },
   '200-fr': {
     id: '200-fr',
     label: '200 Freestyle',
@@ -282,6 +299,7 @@ export const PLAYABLE_EVENTS: Record<PlayableEventId, EventDefinition> = {
 export const PLAYABLE_EVENT_ORDER: PlayableEventId[] = [
   '200-bk',
   '100-bk',
+  '50-fr',
   '200-fr',
   '200-im',
   '200-fl',

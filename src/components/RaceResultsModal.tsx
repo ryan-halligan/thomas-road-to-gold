@@ -55,7 +55,7 @@ export function RaceResultsModal({
   // Prevent accidental dismissal from a final sprint thumb tap or held key (B08)
   useEffect(() => {
     dialogRef.current?.focus({ preventScroll: true });
-    const timer = setTimeout(() => setContinueUnlocked(true), 450);
+    const timer = setTimeout(() => setContinueUnlocked(true), 250);
     return () => clearTimeout(timer);
   }, []);
 
@@ -65,7 +65,11 @@ export function RaceResultsModal({
   };
 
   const splitGridClass =
-    result.splits.length <= 2 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4';
+    result.splits.length <= 1
+      ? 'grid-cols-1'
+      : result.splits.length <= 2
+        ? 'grid-cols-2'
+        : 'grid-cols-2 sm:grid-cols-4';
   const totalTurns =
     result.tracker.turnsGold + result.tracker.turnsGood + result.tracker.turnsMiss;
 
@@ -130,7 +134,7 @@ export function RaceResultsModal({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 backdrop-blur-sm px-2.5 sm:px-5 safe-top safe-bottom">
+    <div className="fixed inset-0 z-50 h-[100dvh] flex items-center justify-center bg-black/82 backdrop-blur-sm px-2.5 sm:px-5 safe-top safe-bottom">
       {shouldCelebrateConfetti && (
         <ConfettiBurst
           burstKey={`res-${title}-${result.officialTimeSec}`}
@@ -145,7 +149,7 @@ export function RaceResultsModal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="w-full max-w-lg max-h-full flex flex-col rounded-2xl border-2 border-amber-400/80 bg-[#05070A] shadow-[0_0_48px_rgba(250,204,21,0.22)] overflow-hidden outline-none"
+        className="w-full max-w-lg max-h-[92dvh] flex flex-col rounded-2xl border-2 border-amber-400/80 bg-[#05070A] shadow-[0_0_48px_rgba(250,204,21,0.22)] overflow-hidden outline-none"
       >
         {/* Top Omega Bar */}
         <div
@@ -287,7 +291,7 @@ export function RaceResultsModal({
           {result.splits.length > 0 && (
             <div>
               <div className="text-[10px] font-black uppercase tracking-wider text-amber-300/80 mb-1">
-                Touchpad Splits ({result.splits.length === 2 ? '2 × 50' : '4 × 50'})
+                Touchpad Splits ({result.splits.length === 1 ? '1 × 50' : result.splits.length === 2 ? '2 × 50' : '4 × 50'})
               </div>
               <div className={`grid ${splitGridClass} gap-1.5`}>
                 {result.splits.map((sp) => (

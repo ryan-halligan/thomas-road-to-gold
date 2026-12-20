@@ -135,7 +135,7 @@ export interface RaceConfig {
   title: string;
   subtitle: string;
   eventLabel: string;
-  distanceYards: 100 | 200;
+  distanceYards: 50 | 100 | 200;
   strokeProfile: EventStrokeProfile;
   poolCourse: 'SCY' | 'LCM';
   visualLengths: number;
@@ -168,6 +168,8 @@ export interface RaceConfig {
     label: string;
     targetTimeSec: number;
   };
+  /** Hidden creator/brother turbo boost (+8% speed, -25% stamina burn, wider gold turns) */
+  secretBoost?: boolean;
   rivals: RivalConfig[];
   seed?: number;
 }
@@ -430,7 +432,7 @@ export function createQuickPrototype200BackConfig(): RaceConfig {
 }
 
 export function createQuickEventVariant(
-  profile: EventStrokeProfile | '100-bk'
+  profile: EventStrokeProfile | '100-bk' | '50-fr'
 ): RaceConfig {
   const base = createQuickPrototype200BackConfig();
   if (profile === 'backstroke') return base;
@@ -448,6 +450,23 @@ export function createQuickEventVariant(
       rivals: base.rivals.map((r) => ({
         ...r,
         targetTimeSec: Number((54.9 + (r.targetTimeSec - 118.01) * 0.48).toFixed(2)),
+      })),
+    };
+  }
+
+  if (profile === '50-fr') {
+    return {
+      ...base,
+      id: 'quick-50-free',
+      eventLabel: '50 Freestyle (SCY)',
+      distanceYards: 50,
+      visualLengths: 1,
+      strokeProfile: 'freestyle',
+      gameplayTargetSec: 9.5,
+      playerTargetTimeSec: 23.45,
+      rivals: base.rivals.map((r) => ({
+        ...r,
+        targetTimeSec: Number((23.45 + (r.targetTimeSec - 118.01) * 0.24).toFixed(2)),
       })),
     };
   }
@@ -739,7 +758,8 @@ export function isTurnInGoldWindow(state: RaceState): boolean {
   if (!player) return false;
   const distToWall = Math.abs(player.lengthProgress - 0.945);
   const composureWindow = (state.config.stats.composure / 100) * 0.024;
-  return distToWall <= 0.05 + composureWindow;
+  const secretWindow = state.config.secretBoost ? 0.025 : 0;
+  return distToWall <= 0.05 + composureWindow + secretWindow;
 }
 
 export function triggerActionButton(state: RaceState): void {
@@ -988,16 +1008,21 @@ export function triggerStrokeInput(state: RaceState, side: 'L' | 'R'): void {
 
   const prof = STROKE_PROFILES[state.currentStroke];
   const isSameSide = state.expectedSide !== null && side !== state.expectedSide;
+  const isSprint50 = state.config.distanceYards === 50;
+  const hasSecretBoost = Boolean(state.config.secretBoost);
 
-  // Underwater dolphin kick surge taps
+  // Underwater dolphin kick surge taps (50 Free allows ultra-fast explosive kicks!)
   if (player.underwater) {
-    if (!isSameSide && state.timeSinceLastStroke >= 0.14) {
-      player.speed = Math.min(player.baseSpeed * 1.16, player.speed + player.baseSpeed * 0.032);
+    const minUwInterval = isSprint50 ? 0.08 : 0.14;
+    const uwCapMult = (isSprint50 ? 1.28 : 1.16) * (hasSecretBoost ? 1.06 : 1.0);
+    const uwGain = isSprint50 ? 0.055 : 0.032;
+    if (!isSameSide && state.timeSinceLastStroke >= minUwInterval) {
+      player.speed = Math.min(player.baseSpeed * uwCapMult, player.speed + player.baseSpeed * uwGain);
       player.surgeGlow = Math.min(1, player.surgeGlow + 0.35);
-      player.strokePhase += 1.0;
+      player.strokePhase += isSprint50 ? 1.35 : 1.0;
       state.expectedSide = side === 'L' ? 'R' : 'L';
       state.timeSinceLastStroke = 0;
-      spawnSplashBurst(state, player, 4, 'bubble');
+      spawnSplashBurst(state, player, isSprint50 ? 6 : 4, 'bubble');
       state.soundQueue.push('splash-uw');
     } else if (isSameSide) {
       state.stumbleTimer = 0.2;
@@ -1034,8 +1059,9 @@ export function triggerStrokeInput(state: RaceState, side: 'L' | 'R'): void {
     return;
   }
 
-  // Clean alternating tap! Compute rolling tap rate (smoothly blends current interval)
-  const clampedInterval = Math.max(0.08, Math.min(1.5, state.timeSinceLastStroke));
+  // Clean alternating tap! Compute rolling tap rate (50 Free unlocks ultra-fast sprint cadence)
+  const minInterval = isSprint50 ? 0.045 : 0.08;
+  const clampedInterval = Math.max(minInterval, Math.min(1.5, state.timeSinceLastStroke));
   const instantRate = 1 / clampedInterval;
   state.currentTapRate = state.currentTapRate * 0.52 + instantRate * 0.48;
 
@@ -1043,9 +1069,11 @@ export function triggerStrokeInput(state: RaceState, side: 'L' | 'R'): void {
     1 + (Math.max(0, Math.min(100, state.config.taperBonus)) / 100) * BALANCE.taper.maxRaceSpeedBoost;
   const heavyPenaltyMult = state.heavyLegsActive ? 1 - BALANCE.fatigue.heavyLegsSpeedPenalty : 1;
   const lowStaminaCap = player.stamina < 20 ? 0.84 : 1.0;
+  const secretSpeedMult = hasSecretBoost ? 1.08 : 1.0;
 
-  // Higher tap speed = faster propulsion (soft-capped smoothly so human hands shine)
-  const rateEfficiency = Math.min(1.38, Math.max(0.7, state.currentTapRate / prof.idealTapRate));
+  // Higher tap speed = faster propulsion (50 Free rewards blazing hand speed all the way to 1.85x!)
+  const maxRateEff = isSprint50 ? 1.85 : 1.38;
+  const rateEfficiency = Math.min(maxRateEff, Math.max(0.7, state.currentTapRate / prof.idealTapRate));
   const strokeRatingBoost =
     0.93 + (state.config.stats.strokeRatings[state.currentStroke] / 100) * 0.12;
   const speedAttrBoost = 0.94 + (state.config.stats.speed / 100) * 0.1;
@@ -1070,8 +1098,8 @@ export function triggerStrokeInput(state: RaceState, side: 'L' | 'R'): void {
     }
   }
 
-  // Freestyle gets a slightly higher sprint ceiling than other strokes
-  const strokeTopCap = state.currentStroke === 'freestyle' ? 1.035 : 1.015;
+  // 50 Freestyle gets a blazing splash-and-dash top speed ceiling!
+  const strokeTopCap = isSprint50 ? 1.24 : state.currentStroke === 'freestyle' ? 1.035 : 1.015;
   // V7: Pre-race Strategy modifiers (Front-Run / Balanced / Negative Split)
   const overallFrac = player.progress / state.config.visualLengths;
   const isFrontHalf = overallFrac < 0.5;
@@ -1100,6 +1128,7 @@ export function triggerStrokeInput(state: RaceState, side: 'L' | 'R'): void {
   const impulse =
     player.baseSpeed *
     prof.powerGain *
+    (isSprint50 ? 1.25 : 1.0) *
     rateEfficiency *
     strokeRatingBoost *
     speedAttrBoost *
@@ -1107,7 +1136,8 @@ export function triggerStrokeInput(state: RaceState, side: 'L' | 'R'): void {
     taperSpeedMult *
     heavyPenaltyMult *
     lowStaminaCap *
-    strategySpeedMult;
+    strategySpeedMult *
+    secretSpeedMult;
 
   const maxSurfaceSpeed =
     player.baseSpeed *
@@ -1115,19 +1145,22 @@ export function triggerStrokeInput(state: RaceState, side: 'L' | 'R'): void {
     taperSpeedMult *
     heavyPenaltyMult *
     lowStaminaCap *
-    strategySpeedMult;
+    strategySpeedMult *
+    secretSpeedMult;
 
   const stumbleDamp = state.stumbleTimer > 0 ? 0.65 : 1.0;
   player.speed = Math.min(maxSurfaceSpeed, player.speed + impulse * stumbleDamp);
 
-  // Goldilocks stamina burn: gentle in the 3.0–4.5 taps/s Cruise zone, steeper above 4.6+/s Kick zone!
+  // Goldilocks stamina burn: 50 Free uses anaerobic sprint tank (68% less burn!) so you can redline!
   const isSprint100 = state.config.distanceYards === 100;
   const sprintBurn =
     state.currentTapRate >= 4.6
-      ? 1 + (Math.min(1.4, rateEfficiency) - 0.85) * (isSprint100 ? 0.9 : 1.55)
+      ? 1 + (Math.min(1.4, rateEfficiency) - 0.85) * (isSprint50 ? 0.35 : isSprint100 ? 0.9 : 1.55)
       : state.currentTapRate >= 2.8
         ? 0.72
         : 0.48;
+  const distanceStaminaFactor = isSprint50 ? 0.32 : isSprint100 ? 0.72 : 1.0;
+  const secretStaminaFactor = hasSecretBoost ? 0.75 : 1.0;
   const wasAboveLactic = player.stamina >= 20;
   player.stamina = Math.max(
     0,
@@ -1137,7 +1170,8 @@ export function triggerStrokeInput(state: RaceState, side: 'L' | 'R'): void {
         staminaDrainMult *
         enduranceSave *
         strategyStaminaMult *
-        (isSprint100 ? 0.72 : 1.0)
+        distanceStaminaFactor *
+        secretStaminaFactor
   );
   if (wasAboveLactic && player.stamina < 20) {
     spawnPopup(state, 'LACTIC ACID!', '#EF4444', getPlayerVisualX(player), player.laneIndex, 'EASE OFF!');

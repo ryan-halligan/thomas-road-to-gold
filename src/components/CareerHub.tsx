@@ -25,6 +25,8 @@ interface CareerHubProps {
   trainingLocked?: boolean;
   /** W09: Optional brief punchline banner passed from parent after choosing a story event */
   externalPopBanner?: { id: number; text: string } | null;
+  secretBoostActive?: boolean;
+  onAvatarSecretTap?: () => void;
   onTrain: (focus: TrainingFocusId) => void;
   onRace: () => void;
   onSwitchEvent: (eventId: PlayableEventId) => void;
@@ -148,6 +150,8 @@ export function CareerHub({
   theme,
   trainingLocked = false,
   externalPopBanner = null,
+  secretBoostActive = false,
+  onAvatarSecretTap,
   onTrain,
   onRace,
   onSwitchEvent,
@@ -212,7 +216,7 @@ export function CareerHub({
 
   return (
     <main className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-3 flex flex-col">
-      <div className="max-w-xl mx-auto w-full my-auto space-y-3.5 pb-4 relative">
+      <div className="max-w-xl mx-auto w-full my-0 space-y-3.5 pb-6 relative">
         {/* Juicy Floating Stat Pop Banner (training OR story event punchline — W09) */}
         {(externalPopBanner ?? popBanner) && (
           <div
@@ -245,12 +249,15 @@ export function CareerHub({
 
           <div className="relative flex items-center gap-3.5 sm:gap-4">
             {/* Front-and-center big portrait */}
-            <div className="relative shrink-0">
+            <div
+              className="relative shrink-0 cursor-pointer"
+              onClick={onAvatarSecretTap}
+            >
               <PortraitAvatar
                 portraitKey={theme.portraitKey}
                 alt={`Thomas Halligan - ${theme.name}`}
-                borderColor={theme.accent}
-                className="w-20 h-20 sm:w-24 sm:h-24 shadow-[0_0_24px_rgba(0,0,0,0.5)]"
+                borderColor={secretBoostActive ? '#FACC15' : theme.accent}
+                className={`w-20 h-20 sm:w-24 sm:h-24 ${secretBoostActive ? 'shadow-[0_0_28px_rgba(250,204,21,0.85)]' : 'shadow-[0_0_24px_rgba(0,0,0,0.5)]'}`}
               />
               <span
                 className="absolute -bottom-1 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider shadow-md whitespace-nowrap"

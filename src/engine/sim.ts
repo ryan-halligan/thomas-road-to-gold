@@ -182,9 +182,8 @@ export function getCurrentMeet(career: CareerState): MeetDefinition {
 
 export function getTaiwanOlympicStandardLcm(eventId: PlayableEventId): number {
   const ev = PLAYABLE_EVENTS[eventId];
-  return Number(
-    ((ev.trialsCutScySec + BALANCE.olympics.taiwanDirectBerthCutBonusSec) * ev.lcmFactor).toFixed(2)
-  );
+  const bonusSec = ev.distanceYards === 50 ? 0.65 : BALANCE.olympics.taiwanDirectBerthCutBonusSec;
+  return Number(((ev.trialsCutScySec + bonusSec) * ev.lcmFactor).toFixed(2));
 }
 
 export function getActiveEventId(career: CareerState): PlayableEventId {
@@ -237,6 +236,7 @@ export function createNewCareer(unlockedPerks: LegacyPerkId[] = []): CareerState
     bestTimesScy: {
       '200-bk': 118.01,
       '100-bk': 54.90,
+      '50-fr': 23.45,
       '200-fr': 113.06,
       '200-im': 123.21,
       '200-fl': 130.38,
@@ -319,7 +319,12 @@ export function computeProjectedScyTime(
     (career.composure - base.composure) * w.composureWeight +
     (strokeVal - baseStrokeVal) * w.strokePrimaryWeight;
 
-  const distScale = ev.distanceYards === 100 ? w.distanceScale100 : 1.0;
+  const distScale =
+    ev.distanceYards === 50
+      ? w.distanceScale50
+      : ev.distanceYards === 100
+        ? w.distanceScale100
+        : 1.0;
 
   // Taper Peak time drop (0..3.4s on 200yd baseline!)
   const taperDrop =
@@ -371,7 +376,12 @@ export function computePowerPoints(career: CareerState): number {
   const baseScy = ev.baselineScySec;
   const projScy = computeProjectedScyTime(career, career.primaryEvent);
   const fasterSec = Math.max(0, baseScy - projScy);
-  const equiv200Faster = ev.distanceYards === 100 ? fasterSec * 2.05 : fasterSec;
+  const equiv200Faster =
+    ev.distanceYards === 50
+      ? fasterSec * 4.1
+      : ev.distanceYards === 100
+        ? fasterSec * 2.05
+        : fasterSec;
   const pts =
     ev.baselinePowerPts + equiv200Faster * BALANCE.recruiting.powerPtsPerSecFaster200;
 
@@ -672,7 +682,7 @@ export function getMeetLeaderTargetSec(
   return Number(scyLeader.toFixed(2));
 }
 
-export function buildRaceConfigForMeet(career: CareerState): RaceConfig {
+export function buildRaceConfigForMeet(career: CareerState, secretBoost = false): RaceConfig {
   const meet = getCurrentMeet(career);
   const activeEventId = getActiveEventId(career);
   const ev = PLAYABLE_EVENTS[activeEventId];
@@ -765,6 +775,7 @@ export function buildRaceConfigForMeet(career: CareerState): RaceConfig {
     suitVisualTier: gearFx.suitVisualTier,
     isOlympicArena: meet.order === 13,
     recordLine,
+    secretBoost,
     rivals: buildRivalsForMeet(meet, activeEventId, leaderTargetSec, college),
     seed: career.createdAt + career.meetOrder * 997 + career.olympicEventIndex * 131,
   };
@@ -792,7 +803,7 @@ export function clearGearToast(prev: CareerState): CareerState {
   return { ...prev, pendingGearToast: null };
 }
 
-export function buildDynamo400MedleyRelaySpec(career: CareerState): RelaySpec {
+export function buildDynamo400MedleyRelaySpec(career: CareerState, secretBoost = false): RelaySpec {
   const theme = getActiveTheme(career);
   const leadoffProj = computeProjectedScyTime(career, '100-bk');
   const gearFx = getEquippedSuitEffects(career.equippedSuitId, career.unlockedGear);
@@ -823,6 +834,7 @@ export function buildDynamo400MedleyRelaySpec(career: CareerState): RelaySpec {
       playerCapColor: theme.capColor,
       playerSuitColor: theme.suitColor,
       playerAccentColor: theme.accent,
+      secretBoost,
       playerLaneNumber: 4,
       laneCount: 6,
       stats: {
@@ -863,7 +875,7 @@ export function buildDynamo400MedleyRelaySpec(career: CareerState): RelaySpec {
   };
 }
 
-export function buildOlympic4x100MedleyRelaySpec(career: CareerState): RelaySpec {
+export function buildOlympic4x100MedleyRelaySpec(career: CareerState, secretBoost = false): RelaySpec {
   const theme = getActiveTheme(career);
   const isTaiwan = career.nationalBranch === 'taiwan';
   const leadoffLcm = computeProjectedCourseTime(career, '100-bk', 'LCM');
@@ -933,6 +945,7 @@ export function buildOlympic4x100MedleyRelaySpec(career: CareerState): RelaySpec
       hasMirroredGoggles: gearFx.hasMirroredGoggles,
       suitVisualTier: gearFx.suitVisualTier,
       isOlympicArena: true,
+      secretBoost,
       rivals: olympicRivalRoster.map(({ label: _l, totalSec: _t, ...rival }) => rival),
       seed: career.createdAt + 4100,
     },
@@ -958,6 +971,7 @@ export function buildOlympic4x100MedleyRelaySpec(career: CareerState): RelaySpec
 export function recordRelayOutcome(prev: CareerState, relayId: 'dynamo-400mr' | 'olympic-4x100mr', outcome: RelayOutcome): CareerState {
   const next: CareerState = {
     ...prev,
+    activeEvent: null,
     olympicMedals: [...prev.olympicMedals],
     log: [...prev.log],
   };
@@ -1011,6 +1025,7 @@ export function recordMeetResult(
 
   const next: CareerState = {
     ...prev,
+    activeEvent: null,
     strokeRatings: { ...prev.strokeRatings },
     bestTimesScy: { ...prev.bestTimesScy },
     bestTimesLcm: { ...(prev.bestTimesLcm ?? {}) },
@@ -1172,6 +1187,7 @@ export function advanceAfterMeet(prev: CareerState): CareerState {
 
   const next: CareerState = {
     ...prev,
+    activeEvent: null,
     strokeRatings: { ...prev.strokeRatings },
     log: [...prev.log],
   };
@@ -1415,6 +1431,7 @@ export function confirmTrialsSchedule(
   const isTaiwan = prev.nationalBranch === 'taiwan';
   return {
     ...prev,
+    activeEvent: null,
     meetOrder: 12,
     age: 19,
     trialsSchedule: schedule,
@@ -1446,6 +1463,7 @@ export function confirmOlympicSchedule(
   const startEnergy = BALANCE.olympics.scheduleEnergyByCount[count][0] ?? 100;
   return {
     ...prev,
+    activeEvent: null,
     meetOrder: 13,
     age: 20, // Brisbane 2032 Olympic Games (Aug 16, 2012 -> Age 20!)
     olympicSchedule: schedule,
@@ -1463,6 +1481,7 @@ export function confirmOlympicSchedule(
 export function dismissStageTransition(prev: CareerState): CareerState {
   return {
     ...prev,
+    activeEvent: null,
     pendingStageTransition: null,
     screen: 'hub',
   };
@@ -1482,11 +1501,20 @@ export function loadCareerFromStorage(): CareerState | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as CareerState;
     if (parsed && parsed.version === 1 && typeof parsed.meetOrder === 'number') {
+      let safeScreen = parsed.screen;
+      if (
+        safeScreen === 'racing' ||
+        (safeScreen === 'meet-result' && !parsed.lastMeetResult) ||
+        (safeScreen === 'stage-transition' && !parsed.pendingStageTransition)
+      ) {
+        safeScreen = 'hub';
+      }
       return {
         ...parsed,
+        screen: safeScreen,
         activePerks: Array.isArray(parsed.activePerks) ? parsed.activePerks : [],
         seenEventIds: Array.isArray(parsed.seenEventIds) ? parsed.seenEventIds : [],
-        activeEvent: parsed.activeEvent ?? null,
+        activeEvent: safeScreen === 'hub' ? (parsed.activeEvent ?? null) : null,
         eventsThisMeet: typeof parsed.eventsThisMeet === 'number' ? parsed.eventsThisMeet : 0,
         powerPtsBonus: typeof parsed.powerPtsBonus === 'number' ? parsed.powerPtsBonus : 0,
         bestFamilyPowerPts:
