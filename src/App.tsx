@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AthleteStatsModal } from './components/AthleteStatsModal';
+import { BuildSwimmerMode } from './components/BuildSwimmerMode';
 import { CareerHub } from './components/CareerHub';
 import { ConfettiBurst } from './components/ConfettiBurst';
 import { EventCardModal } from './components/EventCardModal';
@@ -65,6 +66,7 @@ import {
 } from './engine/sim';
 import {
   TOTAL_LEGACY_PERK_LEVELS,
+  awardBuildSwimmerBonus,
   computeLegacyPointsForRun,
   getTotalPerkLevels,
   isRunAlreadyAwarded,
@@ -81,7 +83,7 @@ import {
 import { DYNAMO_THEME, useStageTheme } from './theme/stageTheme';
 import { shareOrDownloadTrophyCard } from './utils/trophyCard';
 
-type AppMode = 'title' | 'career' | 'practice';
+type AppMode = 'title' | 'career' | 'practice' | 'build-swimmer';
 
 type PracticeMode = 'parker' | 'pb-ghost' | 'ryan' | 'uncle-tim';
 
@@ -830,6 +832,10 @@ export function App() {
     setMeta((prev) => unlockLegacyPerk(prev, perkId));
   }, []);
 
+  const handleAwardBuildLp = useCallback((amount: number, buildOvr: number) => {
+    setMeta((prev) => awardBuildSwimmerBonus(prev, amount, buildOvr));
+  }, []);
+
   const handleSelectMusicTrack = useCallback((track: MusicTrackId) => {
     swimAudio.unlock();
     if (track !== 'off' && swimAudio.isMuted()) {
@@ -1120,6 +1126,18 @@ export function App() {
             >
               Practice Pool · Quick Race
             </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                swimAudio.unlock();
+                swimAudio.playClick();
+                setMode('build-swimmer');
+              }}
+              className="touch-btn w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-[#0A3161] to-[#124585] hover:from-[#0e3e7a] hover:to-[#1755a3] border border-amber-300/65 text-amber-200 font-black text-sm uppercase tracking-wider active:scale-[0.98] cursor-pointer transition-transform shadow-[0_0_18px_rgba(250,204,21,0.18)]"
+            >
+              🧬 Build a Swimmer · Legend Draft
+            </button>
           </div>
 
           <div className="flex items-center gap-3 text-[10px] font-bold uppercase tracking-widest text-emerald-300/65">
@@ -1197,6 +1215,24 @@ export function App() {
         )}
         {MusicPickerModal}
       </div>
+    );
+  }
+
+  // ===================== BUILD A SWIMMER MODE =====================
+  if (mode === 'build-swimmer') {
+    return (
+      <>
+        <BuildSwimmerMode
+          theme={DYNAMO_THEME}
+          bestBuildOvr={meta.bestBuildOvr ?? 0}
+          secretBoost={secretBoost}
+          musicButton={MusicButton}
+          muteButton={MuteButton}
+          onAwardLp={handleAwardBuildLp}
+          onExit={() => setMode('title')}
+        />
+        {MusicPickerModal}
+      </>
     );
   }
 

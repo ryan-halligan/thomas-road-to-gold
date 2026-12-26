@@ -203,6 +203,8 @@ export interface MetaProgress {
   seenChristmasEnding?: boolean;
   /** V9: Personal unfinished-business hook shown on the Title Screen after a completed run */
   lastUnfinishedGoal?: string | null;
+  /** V13: Highest Overall score achieved in Build a Swimmer mode */
+  bestBuildOvr?: number;
 }
 
 export function createDefaultMeta(): MetaProgress {
@@ -223,6 +225,7 @@ export function createDefaultMeta(): MetaProgress {
     seenIntro: false,
     seenChristmasEnding: false,
     lastUnfinishedGoal: null,
+    bestBuildOvr: 0,
   };
 }
 
@@ -398,4 +401,20 @@ export function unlockAchievements(
   };
   saveMetaProgress(next);
   return { meta: next, newlyUnlocked };
+}
+
+/** V13: Award Legacy Points & track highest OVR from Build a Swimmer finals */
+export function awardBuildSwimmerBonus(
+  meta: MetaProgress,
+  lpAmount: number,
+  buildOvr: number
+): MetaProgress {
+  const next: MetaProgress = {
+    ...meta,
+    legacyPoints: meta.legacyPoints + Math.max(0, Math.round(lpAmount)),
+    totalLegacyEarned: meta.totalLegacyEarned + Math.max(0, Math.round(lpAmount)),
+    bestBuildOvr: Math.max(meta.bestBuildOvr ?? 0, Math.round(buildOvr)),
+  };
+  saveMetaProgress(next);
+  return next;
 }
