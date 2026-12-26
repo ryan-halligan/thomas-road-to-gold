@@ -1,5 +1,8 @@
 const MUTE_KEY = 'thomas_rtg_muted_v1';
 const TRACK_KEY = 'thomas_rtg_music_track_v1';
+// Tiny 0.1s silent 8kHz mono PCM WAV used to force iOS AirPlay / TV audio routing for WebAudio
+const SILENT_AIRPLAY_WAV =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
 export type MusicTrackId = 'olympic' | 'arcade' | 'lofi' | 'hype' | 'off';
 
@@ -168,6 +171,7 @@ class SwimAudioEngine {
   /** B30: Never construct or start AudioContext before an explicit user gesture! */
   private userUnlocked: boolean = false;
   private gestureHooked: boolean = false;
+  private airplayAudio: HTMLAudioElement | null = null;
 
   constructor() {
     try {
@@ -180,6 +184,35 @@ class SwimAudioEngine {
       this.muted = false;
     }
     this.attachGestureUnlock();
+  }
+
+  /** Keep a silent HTML5 <audio> track active so iOS routes WebAudio to AirPlay / TV speakers */
+  private startAirplayShim(): void {
+    if (this.muted || !this.userUnlocked || typeof document === 'undefined' || document.hidden) return;
+    try {
+      if (!this.airplayAudio) {
+        const el = new Audio(SILENT_AIRPLAY_WAV);
+        el.loop = true;
+        el.volume = 0.01;
+        el.setAttribute('playsinline', '');
+        el.setAttribute('webkit-playsinline', '');
+        this.airplayAudio = el;
+      }
+      if (this.airplayAudio.paused) {
+        void this.airplayAudio.play().catch(() => {});
+      }
+    } catch {
+      // Ignore if HTML5 audio is blocked
+    }
+  }
+
+  private pauseAirplayShim(): void {
+    if (!this.airplayAudio) return;
+    try {
+      this.airplayAudio.pause();
+    } catch {
+      // Ignore
+    }
   }
 
   public getMusicTrack(): MusicTrackId {
@@ -214,7 +247,9 @@ class SwimAudioEngine {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         this.stopBgmLoop();
+        this.pauseAirplayShim();
       } else if (this.userUnlocked && !this.muted) {
+        this.startAirplayShim();
         this.startBgmLoop();
       }
     });
@@ -235,6 +270,7 @@ class SwimAudioEngine {
       }
       this.stopCrowdRoar();
       this.stopBgmLoop();
+      this.pauseAirplayShim();
     } else {
       if (this.ctx && this.masterOut) {
         const now = this.ctx.currentTime;
@@ -301,6 +337,7 @@ class SwimAudioEngine {
           // Ignore unsupported session changes
         }
       }
+      this.startAirplayShim();
 
       if (!this.ctx) {
         const AudioCtx =

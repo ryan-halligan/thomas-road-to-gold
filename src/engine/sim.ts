@@ -3,6 +3,7 @@ import { EVENT_CUT_LADDERS, getNewlyAchievedCut } from '../data/cuts';
 import { getEquippedSuitEffects, getGearById, type GearId } from '../data/gear';
 import { pickNextStoryEvent, type StoryEventCard } from '../data/events';
 import type { RelayOutcome, RelaySpec } from '../components/RelayModal';
+import type { CustomSwimmerProfile } from '../components/CustomCareerModal';
 import {
   HALLIGAN_FAMILY_LADDER,
   getPassedFamilyIds,
@@ -152,6 +153,8 @@ export interface CareerState {
   unlockedGear: GearId[];
   equippedSuitId: GearId;
   pendingGearToast: string | null;
+  /** V16: Custom swimmer profile & optional drafted Build a Swimmer stats */
+  swimmerProfile?: CustomSwimmerProfile;
 }
 
 function clamp(v: number, min: number, max: number): number {
@@ -169,6 +172,12 @@ function pushLog(
   }
 }
 
+export function getSwimmerDisplayName(career: CareerState): string {
+  return career.swimmerProfile?.isCustom && career.swimmerProfile.name.trim()
+    ? career.swimmerProfile.name.trim()
+    : 'Thomas Halligan';
+}
+
 export function getActiveStageKey(
   career: CareerState
 ): 'dynamo' | 'dunwoody' | 'college' | 'usa' | 'taiwan' {
@@ -180,7 +189,31 @@ export function getActiveStageKey(
 
 export function getActiveTheme(career: CareerState): StageTheme {
   const college = getCollegeById(career.committedCollegeId);
-  return resolveStageTheme(getActiveStageKey(career), college?.theme ?? null);
+  const base = resolveStageTheme(getActiveStageKey(career), college?.theme ?? null);
+  const p = career.swimmerProfile;
+  if (!p?.isCustom) return base;
+  if (career.act === 1) {
+    return {
+      ...base,
+      name: p.clubName,
+      capColor: p.capColor,
+      suitColor: p.suitColor,
+    };
+  }
+  if (career.act === 2) {
+    return {
+      ...base,
+      name: p.schoolName,
+      primary: p.schoolPrimary,
+      primaryDark: p.schoolPrimaryDark,
+      accent: p.schoolAccent,
+      accentText: p.schoolAccentText,
+      capColor: p.schoolAccent,
+      suitColor: p.schoolPrimary,
+      portraitKey: 'dunwoody',
+    };
+  }
+  return base;
 }
 
 export function getCurrentMeet(career: CareerState): MeetDefinition {
@@ -205,8 +238,17 @@ export function getActiveEventId(career: CareerState): PlayableEventId {
 }
 
 export function getTeamTagForCareer(career: CareerState): string {
-  if (career.act === 1) return 'DYNA';
-  if (career.act === 2) return 'DHS';
+  const p = career.swimmerProfile;
+  if (career.act === 1) {
+    return p?.isCustom
+      ? p.clubName.replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'CLUB'
+      : 'DYNA';
+  }
+  if (career.act === 2) {
+    return p?.isCustom
+      ? p.schoolShortName.replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'HS'
+      : 'DHS';
+  }
   if (career.act === 3) {
     const c = getCollegeById(career.committedCollegeId);
     if (!c) return 'NCAA';
@@ -217,13 +259,40 @@ export function getTeamTagForCareer(career: CareerState): string {
 
 export function createNewCareer(
   unlockedPerks: LegacyPerkId[] = [],
-  perkLevels?: LegacyPerkLevels
+  perkLevels?: LegacyPerkLevels,
+  swimmerProfile?: CustomSwimmerProfile | null
 ): CareerState {
   const start = BALANCE.startingStats;
   const firstMeet = getMeetForStep(1, 'usa');
   const normalizedLevels = normalizePerkLevels(perkLevels, unlockedPerks);
   const activePerkIds = Object.keys(normalizedLevels) as LegacyPerkId[];
   const ribbonsLevel = getPerkLevel(normalizedLevels, activePerkIds, 'branches-ribbons');
+  const drafted = swimmerProfile?.draftedStats;
+  const initPrimaryEvent: PlayableEventId = drafted?.eventId ?? '200-bk';
+  const initSpeed = drafted
+    ? clamp(drafted.speed + ribbonsLevel * 2, 40, BALANCE.maxStat)
+    : start.speed + ribbonsLevel * 2;
+  const initEndurance = drafted ? clamp(drafted.endurance, 40, BALANCE.maxStat) : start.endurance;
+  const initUnderwaters = drafted
+    ? clamp(drafted.underwaters, 40, BALANCE.maxStat)
+    : start.underwaters;
+  const initComposure = drafted ? clamp(drafted.composure, 40, BALANCE.maxStat) : start.composure;
+  const initStrokeRatings = drafted
+    ? {
+        backstroke: clamp(drafted.stroke, 40, BALANCE.maxStat),
+        freestyle: clamp(drafted.stroke, 40, BALANCE.maxStat),
+        butterfly: clamp(drafted.stroke, 40, BALANCE.maxStat),
+        breaststroke: clamp(drafted.stroke, 40, BALANCE.maxStat),
+      }
+    : { ...start.strokeRatings };
+  const welcomeText = swimmerProfile?.isCustom
+    ? drafted
+      ? `Welcome ${swimmerProfile.name} (${drafted.overall} OVR Drafted Build) to ${swimmerProfile.clubName}! First stop: Woodie B Malone Invitational.`
+      : `Welcome ${swimmerProfile.name} to ${swimmerProfile.clubName}! First stop: Woodie B Malone Invitational.`
+    : drafted
+      ? `Thomas enters Dynamo with a ${drafted.overall} OVR Drafted Build! First stop: Woodie B Malone Invitational.`
+      : 'Welcome to Dynamo Swim Club! First stop: Woodie B Malone Invitational.';
+
   const state: CareerState = {
     version: 1,
     createdAt: Date.now(),
@@ -232,13 +301,13 @@ export function createNewCareer(
     act: 1,
     meetOrder: 1,
     trainingTurnsLeft: firstMeet.trainingTurnsBefore,
-    primaryEvent: '200-bk',
-    speed: start.speed + ribbonsLevel * 2,
-    endurance: start.endurance,
-    underwaters: start.underwaters,
-    composure: start.composure,
+    primaryEvent: initPrimaryEvent,
+    speed: initSpeed,
+    endurance: initEndurance,
+    underwaters: initUnderwaters,
+    composure: initComposure,
     gpa: start.gpa,
-    strokeRatings: { ...start.strokeRatings },
+    strokeRatings: initStrokeRatings,
     fatigue: start.fatigue,
     fitnessBank: 22,
     taperBonus: start.taperBonus,
@@ -263,7 +332,7 @@ export function createNewCareer(
     log: [
       {
         id: 1,
-        text: 'Welcome to Dynamo Swim Club! First stop: Woodie B Malone Invitational.',
+        text: welcomeText,
         tone: 'accent',
       },
     ],
@@ -289,6 +358,7 @@ export function createNewCareer(
     unlockedGear: ['dynamo-brief'],
     equippedSuitId: 'dynamo-brief',
     pendingGearToast: null,
+    swimmerProfile: swimmerProfile ?? undefined,
   };
   const startPts = computePowerPoints(state);
   state.bestFamilyPowerPts = startPts;
@@ -762,6 +832,17 @@ export function buildRaceConfigForMeet(career: CareerState, secretBoost = false)
                   targetTimeSec: leaderTargetSec,
                 };
 
+  const rawRivals = buildRivalsForMeet(meet, activeEventId, leaderTargetSec, college);
+  const customRival = career.swimmerProfile?.isCustom ? career.swimmerProfile.rivalName.trim() : '';
+  const rivals = customRival
+    ? rawRivals.map((r) => {
+        if (!r.name.includes('Parker Wheeler')) return r;
+        const parts = customRival.split(/\s+/);
+        const shortName = parts.length > 1 ? `${parts[0]} ${parts[1][0]}.` : customRival.slice(0, 10);
+        return { ...r, name: customRival, shortName };
+      })
+    : rawRivals;
+
   return {
     id: `${meet.id}-${activeEventId}-${career.olympicEventIndex}`,
     title: meet.name,
@@ -774,7 +855,7 @@ export function buildRaceConfigForMeet(career: CareerState, secretBoost = false)
     gameplayTargetSec: ev.gameplayTargetSec,
     playerTargetTimeSec: playerTargetSec,
     yardsPerVisualLength: ev.yardsPerVisualLength,
-    playerName: 'Thomas Halligan',
+    playerName: getSwimmerDisplayName(career),
     playerTeam: getTeamTagForCareer(career),
     playerCapColor: theme.capColor,
     playerSuitColor: theme.suitColor,
@@ -793,7 +874,7 @@ export function buildRaceConfigForMeet(career: CareerState, secretBoost = false)
     isOlympicArena: meet.order === 13,
     recordLine,
     secretBoost,
-    rivals: buildRivalsForMeet(meet, activeEventId, leaderTargetSec, college),
+    rivals,
     seed: career.createdAt + career.meetOrder * 997 + career.olympicEventIndex * 131,
   };
 }
@@ -827,17 +908,29 @@ export function buildDynamo400MedleyRelaySpec(career: CareerState, secretBoost =
   const goldTurnBoostMult = 1 + getPerkLevel(career.activePerkLevels, career.activePerks, 'bowman-underwaters') * 0.05;
   const staminaRecoveryMult = 1 + getPerkLevel(career.activePerkLevels, career.activePerks, 'uncle-tim-mindset') * 0.04;
   const saRivalLeadoff = Number((leadoffProj + 0.12).toFixed(2));
+  const swimmerName = getSwimmerDisplayName(career);
+  const teamTag = getTeamTagForCareer(career);
+  const customRival = career.swimmerProfile?.isCustom && career.swimmerProfile.rivalName.trim()
+    ? career.swimmerProfile.rivalName.trim()
+    : 'Parker Wheeler';
+  const customRivalParts = customRival.split(/\s+/);
+  const customRivalShort = customRivalParts.length > 1
+    ? `${customRivalParts[0]} ${customRivalParts[1][0]}.`
+    : customRival.slice(0, 10);
+  const clubTitle = career.swimmerProfile?.isCustom ? career.swimmerProfile.clubName : 'Dynamo';
   return {
     id: 'dynamo-400mr',
-    title: 'Dynamo 400 Medley Relay',
-    subtitle: 'Avenge the real-life 0.28s loss to SwimAtlanta!',
-    ourTeam: 'DYNA',
+    title: `${clubTitle} 400 Medley Relay`,
+    subtitle: career.swimmerProfile?.isCustom
+      ? `Club Showdown — Lead off 100 Back vs. ${customRival}!`
+      : 'Avenge the real-life 0.28s loss to SwimAtlanta!',
+    ourTeam: teamTag,
     rivalTeam: 'SA',
     course: 'SCY',
     leadoffConfig: {
       id: 'relay-dynamo-leadoff',
-      title: 'Dynamo 400 MR — Leadoff',
-      subtitle: 'Leg 1/4: Thomas vs. Parker Wheeler',
+      title: `${clubTitle} 400 MR — Leadoff`,
+      subtitle: `Leg 1/4: ${swimmerName.split(/\s+/)[0]} vs. ${customRival}`,
       eventLabel: '100 Back Leadoff (SCY)',
       distanceYards: 100,
       strokeProfile: 'backstroke',
@@ -846,8 +939,8 @@ export function buildDynamo400MedleyRelaySpec(career: CareerState, secretBoost =
       gameplayTargetSec: 14.5,
       playerTargetTimeSec: leadoffProj,
       yardsPerVisualLength: 50,
-      playerName: 'Thomas Halligan',
-      playerTeam: 'DYNA',
+      playerName: swimmerName,
+      playerTeam: teamTag,
       playerCapColor: theme.capColor,
       playerSuitColor: theme.suitColor,
       playerAccentColor: theme.accent,
@@ -871,7 +964,7 @@ export function buildDynamo400MedleyRelaySpec(career: CareerState, secretBoost =
       rivals: [
         { id: 'sa-chatt', name: 'Ethan Cole', shortName: 'E. Cole', team: 'CHAT', capColor: '#0284C7', suitColor: '#0F172A', targetTimeSec: Number((leadoffProj + 2.25).toFixed(2)), pacing: 'frontHalf', laneNumber: 1 },
         { id: 'rl-1', name: 'Owen Brooks', shortName: 'O. Brooks', team: 'SPAC', capColor: '#7C3AED', suitColor: '#1E293B', targetTimeSec: Number((leadoffProj + 1.45).toFixed(2)), pacing: 'even', laneNumber: 2 },
-        { id: 'sa-pw', name: 'Parker Wheeler', shortName: 'Parker W.', team: 'SA', capColor: '#EF4444', suitColor: '#0F172A', targetTimeSec: saRivalLeadoff, pacing: 'frontHalf', laneNumber: 3, isMainRival: true },
+        { id: 'sa-pw', name: customRival, shortName: customRivalShort, team: 'SA', capColor: '#EF4444', suitColor: '#0F172A', targetTimeSec: saRivalLeadoff, pacing: 'frontHalf', laneNumber: 3, isMainRival: true },
         { id: 'rl-2', name: 'Mason Reyes', shortName: 'M. Reyes', team: 'GSC', capColor: '#EA580C', suitColor: '#1E293B', targetTimeSec: Number((leadoffProj + 1.1).toFixed(2)), pacing: 'negative', laneNumber: 5 },
         { id: 'rl-3', name: 'Caleb Park', shortName: 'C. Park', team: 'MARI', capColor: '#0D9488', suitColor: '#0F172A', targetTimeSec: Number((leadoffProj + 2.6).toFixed(2)), pacing: 'even', laneNumber: 6 },
       ],
@@ -940,7 +1033,7 @@ export function buildOlympic4x100MedleyRelaySpec(career: CareerState, secretBoos
       gameplayTargetSec: 15,
       playerTargetTimeSec: leadoffLcm,
       yardsPerVisualLength: 50,
-      playerName: 'Thomas Halligan',
+      playerName: getSwimmerDisplayName(career),
       playerTeam: isTaiwan ? 'TWN' : 'USA',
       playerCapColor: theme.capColor,
       playerSuitColor: theme.suitColor,
@@ -1315,15 +1408,26 @@ export function advanceAfterMeet(prev: CareerState): CareerState {
       next.unlockedGear = [...(prev.unlockedGear ?? ['dynamo-brief'])];
       unlockGearItem(next, 'dynamo-parka');
       unlockGearItem(next, 'fastskin-suit');
+      const customProfile = next.swimmerProfile?.isCustom ? next.swimmerProfile : null;
       next.pendingStageTransition = {
         badge: 'Act 2 • High School Varsity',
-        headline: 'WELCOME TO DUNWOODY HIGH SCHOOL!',
-        subtitle: 'Wildcats Varsity • Coached by Dad (Michael Halligan) • First up: vs. Chamblee!',
+        headline: customProfile
+          ? `WELCOME TO ${customProfile.schoolName.toUpperCase()}!`
+          : 'WELCOME TO DUNWOODY HIGH SCHOOL!',
+        subtitle: customProfile
+          ? `${customProfile.schoolMascot} Varsity • Metro Atlanta GHSA Swimming • First up: Region Dual!`
+          : 'Wildcats Varsity • Coached by Dad (Michael Halligan) • First up: vs. Chamblee!',
         ctaLabel: "LET'S GO →",
-        theme: DUNWOODY_THEME,
+        theme: customProfile ? getActiveTheme(next) : DUNWOODY_THEME,
       };
       next.screen = 'stage-transition';
-      pushLog(next, 'Act 2: Welcome to Dunwoody High School — swimming for Coach Michael Halligan (Dad)!', 'accent');
+      pushLog(
+        next,
+        customProfile
+          ? `Act 2: Welcome to ${customProfile.schoolName} (${customProfile.schoolMascot}) Varsity Swimming!`
+          : 'Act 2: Welcome to Dunwoody High School — swimming for Coach Michael Halligan (Dad)!',
+        'accent'
+      );
       return next;
     }
   } else if (nextMeet.order === 5 || nextMeet.order === 6) {

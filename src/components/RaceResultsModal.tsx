@@ -24,6 +24,8 @@ interface RaceResultsModalProps {
   /** V9: Official Team Taiwan Olympic time standard in seconds when on Taiwan Trials */
   taiwanStandardSec?: number | null;
   trialsTeamLabel?: string;
+  /** V16: Optional custom swimmer display name for post-meet headlines */
+  swimmerName?: string;
   primaryButtonLabel: string;
   onPrimaryAction: () => void;
   secondaryButtonLabel?: string;
@@ -44,6 +46,7 @@ export function RaceResultsModal({
   qualified,
   taiwanStandardSec = null,
   trialsTeamLabel = 'TEAM USA',
+  swimmerName,
   primaryButtonLabel,
   onPrimaryAction,
   secondaryButtonLabel,
@@ -131,6 +134,7 @@ export function RaceResultsModal({
     qualified,
     newCutLabel,
     prDropSec,
+    swimmerName,
   });
 
   return (

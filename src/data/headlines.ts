@@ -2,9 +2,22 @@ import type { RaceResult } from '../engine/raceEngine';
 import type { CareerState } from '../engine/sim';
 import { formatSwimTime } from '../engine/raceEngine';
 
+function getHeadlineNames(swimmerName?: string): { fullUpper: string; lastUpper: string } {
+  const clean = (swimmerName ?? '').trim();
+  if (!clean) {
+    return { fullUpper: 'THOMAS HALLIGAN', lastUpper: 'HALLIGAN' };
+  }
+  const parts = clean.split(/\s+/);
+  const last = parts[parts.length - 1] ?? clean;
+  return {
+    fullUpper: clean.toUpperCase(),
+    lastUpper: last.toUpperCase(),
+  };
+}
+
 /**
- * V8/V9: Dynamic SwimSwam-style post-meet breaking headlines
- * reacting to what actually happened in Thomas's race.
+ * V8/V9/V16: Dynamic SwimSwam-style post-meet breaking headlines
+ * reacting to what actually happened in the race (works for Thomas & Custom Swimmers!).
  */
 export function buildMeetHeadline(params: {
   meetTitle: string;
@@ -16,6 +29,7 @@ export function buildMeetHeadline(params: {
   qualified?: boolean;
   newCutLabel?: string | null;
   prDropSec?: number | null;
+  swimmerName?: string;
 }): string {
   const {
     meetTitle,
@@ -27,7 +41,9 @@ export function buildMeetHeadline(params: {
     qualified,
     newCutLabel,
     prDropSec,
+    swimmerName,
   } = params;
+  const { fullUpper, lastUpper } = getHeadlineNames(swimmerName);
   const totalTurns =
     result.tracker.turnsGold + result.tracker.turnsGood + result.tracker.turnsMiss;
   const perfectWalls = totalTurns >= 3 && result.tracker.turnsGold === totalTurns;
@@ -44,35 +60,35 @@ export function buildMeetHeadline(params: {
   })();
 
   if (isOlympicFinal && result.rank === 1 && isTaiwanBranch) {
-    return `MIRACLE IN BRISBANE: HALLIGAN WINS HISTORIC GOLD FOR TEAM TAIWAN!`;
+    return `MIRACLE IN BRISBANE: ${lastUpper} WINS HISTORIC GOLD FOR TEAM TAIWAN!`;
   }
   if (isOlympicFinal && result.rank === 1 && isNegSplit) {
-    return `HALLIGAN SHOCKS BRISBANE — NEGATIVE-SPLITS FIELD FOR OLYMPIC GOLD!`;
+    return `${lastUpper} SHOCKS BRISBANE — NEGATIVE-SPLITS FIELD FOR OLYMPIC GOLD!`;
   }
   if (isOlympicFinal && result.rank === 1) {
-    return `OLYMPIC CHAMPION: THOMAS HALLIGAN RULES THE ${eventLabel.toUpperCase()}!`;
+    return `OLYMPIC CHAMPION: ${fullUpper} RULES THE ${eventLabel.toUpperCase()}!`;
   }
   if (isOlympicFinal && result.rank <= 3) {
-    return `PODIUM IN BRISBANE: HALLIGAN TAKES ${result.rank === 2 ? 'SILVER' : 'BRONZE'}!`;
+    return `PODIUM IN BRISBANE: ${lastUpper} TAKES ${result.rank === 2 ? 'SILVER' : 'BRONZE'}!`;
   }
   if (isOlympicFinal) {
     if (prDropSec && prDropSec >= 0.3) {
-      return `OLYMPIC FINALIST: HALLIGAN DROPS ${prDropSec.toFixed(2)}s FOR #${result.rank} IN BRISBANE!`;
+      return `OLYMPIC FINALIST: ${lastUpper} DROPS ${prDropSec.toFixed(2)}s FOR #${result.rank} IN BRISBANE!`;
     }
-    return `OLYMPIC FINALIST: HALLIGAN TAKES #${result.rank} IN BRISBANE ${eventLabel.toUpperCase()}!`;
+    return `OLYMPIC FINALIST: ${lastUpper} TAKES #${result.rank} IN BRISBANE ${eventLabel.toUpperCase()}!`;
   }
   if (isTrialsMeet) {
     const didQualify = qualified ?? result.rank <= 2;
     if (didQualify && isTaiwanBranch) {
-      return `TEAM TAIWAN STANDARD HIT: HALLIGAN BOOKS BRISBANE 2032 IN ${eventLabel.toUpperCase()}!`;
+      return `TEAM TAIWAN STANDARD HIT: ${lastUpper} BOOKS BRISBANE 2032 IN ${eventLabel.toUpperCase()}!`;
     }
     if (didQualify) {
-      return `TICKET PUNCHED: HALLIGAN QUALIFIES FOR BRISBANE 2032 IN ${eventLabel.toUpperCase()}!`;
+      return `TICKET PUNCHED: ${lastUpper} QUALIFIES FOR BRISBANE 2032 IN ${eventLabel.toUpperCase()}!`;
     }
     if (isTaiwanBranch) {
-      return `SHORT OF TAIWAN STANDARD — HALLIGAN EYES NEXT EVENT`;
+      return `SHORT OF TAIWAN STANDARD — ${lastUpper} EYES NEXT EVENT`;
     }
-    return `HEARTBREAK AT TRIALS — HALLIGAN VOWS UNFINISHED BUSINESS`;
+    return `HEARTBREAK AT TRIALS — ${lastUpper} VOWS UNFINISHED BUSINESS`;
   }
   if (meetTitle.toLowerCase().includes('ncaa') && result.rank >= 7) {
     return `SO CLOSE AT NCAAs — TOP-6 TRIALS CUTOFF ESCAPES IN FINAL 50`;
@@ -80,25 +96,26 @@ export function buildMeetHeadline(params: {
   if (result.rank === 1 && perfectWalls) {
     return `UNDERWATER MASTERCLASS: 3/3 GOLD WALLS STEAL THE SHOW`;
   }
-  if (result.beatMainRival && (result.mainRivalName ?? '').toLowerCase().includes('parker')) {
-    return `REVENGE SERVED: HALLIGAN TOPS WHEELER IN ELECTRIC FINISH`;
+  if (result.beatMainRival && result.mainRivalName) {
+    const rivalLast = result.mainRivalName.trim().split(/\s+/).slice(-1)[0]?.toUpperCase() ?? 'RIVAL';
+    return `REVENGE SERVED: ${lastUpper} TOPS ${rivalLast} IN ELECTRIC FINISH`;
   }
   if (newCutLabel) {
-    return `STATEMENT SWIM: HALLIGAN SMASHES ${newCutLabel.toUpperCase()} STANDARD`;
+    return `STATEMENT SWIM: ${lastUpper} SMASHES ${newCutLabel.toUpperCase()} STANDARD`;
   }
   if (prDropSec && prDropSec >= 0.5) {
-    return `BIG DROP: HALLIGAN SHAVES ${prDropSec.toFixed(2)}s OFF ${eventLabel.toUpperCase()} BEST`;
+    return `BIG DROP: ${lastUpper} SHAVES ${prDropSec.toFixed(2)}s OFF ${eventLabel.toUpperCase()} BEST`;
   }
   if (result.rank === 1 && isNegSplit) {
-    return `CLOSING SPEED: HALLIGAN NEGATIVE-SPLITS FIELD FOR VICTORY`;
+    return `CLOSING SPEED: ${lastUpper} NEGATIVE-SPLITS FIELD FOR VICTORY`;
   }
   if (result.rank === 1) {
-    return `HALLIGAN TAKES TOP HONORS AT ${meetTitle.toUpperCase()}`;
+    return `${lastUpper} TAKES TOP HONORS AT ${meetTitle.toUpperCase()}`;
   }
-  return `HALLIGAN LOGS #${result.rank} FINISH AT ${meetTitle.toUpperCase()}`;
+  return `${lastUpper} LOGS #${result.rank} FINISH AT ${meetTitle.toUpperCase()}`;
 }
 
-/** V9: Career-ending Championship Newspaper front page generator */
+/** V9/V16: Career-ending Championship Newspaper front page generator */
 export interface CareerNewspaperData {
   masthead: string;
   dateline: string;
@@ -112,39 +129,44 @@ export function buildCareerNewspaper(
   career: CareerState,
   collegeName: string | null
 ): CareerNewspaperData {
+  const isCustom = Boolean(career.swimmerProfile?.isCustom);
+  const { lastUpper } = getHeadlineNames(career.swimmerProfile?.name);
   const isTaiwan = career.nationalBranch === 'taiwan';
   const branchLabel = isTaiwan ? 'TEAM TAIWAN' : 'TEAM USA';
   const golds = career.olympicMedals.filter((m) => m.medal === 'gold').length;
   const totalMedals = career.olympicMedals.filter((m) => m.medal !== null).length;
   const rivalWins = career.meetHistory.filter((m) => m.beatMainRival).length;
+  const schoolShort = career.swimmerProfile?.schoolShortName ?? 'DUNWOODY';
+  const clubName = career.swimmerProfile?.clubName ?? 'Dynamo Swim Club';
 
   const headline =
     career.outcome === 'olympic-gold'
       ? isTaiwan
-        ? 'HISTORY IN BRISBANE: HALLIGAN DELIVERS GOLD FOR TEAM TAIWAN'
+        ? `HISTORY IN BRISBANE: ${lastUpper} DELIVERS GOLD FOR TEAM TAIWAN`
         : golds > 1
-          ? `GOLDEN DYNASTY: HALLIGAN CLAIMS ${golds} OLYMPIC TITLES IN BRISBANE`
-          : 'HALLIGAN CLAIMS BRISBANE 2032 GOLD, TOPS FAMILY LEGACY'
+          ? `GOLDEN DYNASTY: ${lastUpper} CLAIMS ${golds} OLYMPIC TITLES IN BRISBANE`
+          : isCustom
+            ? `${lastUpper} CLAIMS BRISBANE 2032 OLYMPIC GOLD FOR ${schoolShort}!`
+            : 'HALLIGAN CLAIMS BRISBANE 2032 GOLD, TOPS FAMILY LEGACY'
       : career.outcome === 'olympic-podium'
-        ? `OLYMPIC MEDALIST: HALLIGAN STANDS ON THE BRISBANE PODIUM FOR ${branchLabel}`
+        ? `OLYMPIC MEDALIST: ${lastUpper} STANDS ON THE BRISBANE PODIUM FOR ${branchLabel}`
         : career.outcome === 'olympic-finalist'
-          ? `WORLD-CLASS: HALLIGAN REACHES BRISBANE 2032 OLYMPIC FINALS`
+          ? `WORLD-CLASS: ${lastUpper} REACHES BRISBANE 2032 OLYMPIC FINALS`
           : career.outcome === 'trials-finalist' || career.outcome === 'trials-miss'
-            ? 'SO CLOSE TO BRISBANE: HALLIGAN BATTLES AT OLYMPIC TRIALS'
+            ? `SO CLOSE TO BRISBANE: ${lastUpper} BATTLES AT OLYMPIC TRIALS`
             : career.outcome === 'ncaa-finalist'
-              ? `NCAA FINALIST: HALLIGAN SHINES FOR ${(collegeName ?? 'D1').toUpperCase()}`
-              : 'DYNAMO TO DUNWOODY: HALLIGAN BUILDS MOMENTUM FOR NEXT RUN';
+              ? `NCAA FINALIST: ${lastUpper} SHINES FOR ${(collegeName ?? 'D1').toUpperCase()}`
+              : `${clubName.toUpperCase()} TO ${schoolShort}: ${lastUpper} BUILDS MOMENTUM FOR NEXT RUN`;
 
-  // A 100 time is not comparable to a 200. Honor the biggest stage reached.
-  const podium = career.olympicMedals.filter(m => m.medal).sort((a, b) => a.rank - b.rank)[0];
-  const bestEntry = [...career.meetHistory].reverse().sort((a,b) =>
-    (a.rank - b.rank) || (b.act - a.act)
+  const podium = career.olympicMedals.filter((m) => m.medal).sort((a, b) => a.rank - b.rank)[0];
+  const bestEntry = [...career.meetHistory].reverse().sort(
+    (a, b) => a.rank - b.rank || b.act - a.act
   )[0];
   const bestSwim = podium
     ? `${podium.eventLabel} · ${formatSwimTime(podium.officialTimeSec)} · Brisbane ${podium.medal}`
     : bestEntry
       ? `${bestEntry.eventLabel} (${bestEntry.course}) · ${formatSwimTime(bestEntry.officialTimeSec)} at ${bestEntry.meetName}`
-      : '200 Backstroke · Dynamo Swim Club';
+      : `200 Backstroke · ${clubName}`;
 
   const highlight =
     totalMedals > 0
@@ -153,7 +175,7 @@ export function buildCareerNewspaper(
         ? `Took down Luke Sandberg in ${career.jackpotWins} Jackpot showdown${career.jackpotWins === 1 ? '' : 's'}`
         : collegeName
           ? `Committed to ${collegeName} • ${career.meetHistory.length} milestone meets raced`
-          : `${career.meetHistory.length} milestone meets raced • #DynaDNA`;
+          : `${career.meetHistory.length} milestone meets raced • ${schoolShort}`;
 
   const distinction =
     career.underwaters >= 90
@@ -169,8 +191,8 @@ export function buildCareerNewspaper(
               : 'Iron Swimmer';
 
   return {
-    masthead: 'THE HALLIGAN CHRONICLE',
-    dateline: `DUNWOODY, GA • ${career.age >= 20 ? 'BRISBANE 2032 SPECIAL EDITION' : `AGE ${career.age} CAREER EDITION`}`,
+    masthead: isCustom ? 'THE ATLANTA SWIM CHRONICLE' : 'THE HALLIGAN CHRONICLE',
+    dateline: `${isCustom ? `${schoolShort}, GA` : 'DUNWOODY, GA'} • ${career.age >= 20 ? 'BRISBANE 2032 SPECIAL EDITION' : `AGE ${career.age} CAREER EDITION`}`,
     headline,
     bestSwim,
     highlight,

@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AthleteStatsModal } from './components/AthleteStatsModal';
-import { BuildSwimmerMode, type BuildRaceReport } from './components/BuildSwimmerMode';
+import {
+  BuildSwimmerMode,
+  type BuildRaceReport,
+  type DraftedCareerStats,
+} from './components/BuildSwimmerMode';
 import { CareerHub } from './components/CareerHub';
 import { ConfettiBurst } from './components/ConfettiBurst';
+import { CustomCareerModal, type CustomSwimmerProfile } from './components/CustomCareerModal';
 import { EventCardModal } from './components/EventCardModal';
 import { FamilyLegacyModal } from './components/FamilyLegacyModal';
 import { GearLockerModal } from './components/GearLockerModal';
@@ -55,7 +60,9 @@ import {
   equipSuit,
   finishMissedRecruiting,
   getActiveStageKey,
+  getActiveTheme,
   getCurrentMeet,
+  getSwimmerDisplayName,
   loadCareerFromStorage,
   recordMeetResult,
   recordOfficialVisit,
@@ -139,6 +146,18 @@ export function App() {
   const [showLegacyShop, setShowLegacyShop] = useState(false);
   const [showMusicModal, setShowMusicModal] = useState(false);
   const [showNewCareerConfirm, setShowNewCareerConfirm] = useState(false);
+  const [showCustomCareerModal, setShowCustomCareerModal] = useState(false);
+  const [pendingDraftedStats, setPendingDraftedStats] = useState<DraftedCareerStats | null>(null);
+  const [showInstallModal, setShowInstallModal] = useState(false);
+  const [recapCopyStatus, setRecapCopyStatus] = useState<string | null>(null);
+  const [isBrowserMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const nav = window.navigator as Navigator & { standalone?: boolean };
+    const isStandalone =
+      window.matchMedia?.('(display-mode: standalone)').matches || nav.standalone === true;
+    return !isStandalone;
+  });
+  const pendingProfileAfterIntroRef = useRef<CustomSwimmerProfile | null>(null);
   const [showAbandonRaceConfirm, setShowAbandonRaceConfirm] = useState(false);
   const [showWalkout, setShowWalkout] = useState(false);
   const [showRelayWalkout, setShowRelayWalkout] = useState(false);
@@ -166,7 +185,24 @@ export function App() {
   const college = career ? getCollegeById(career.committedCollegeId) : null;
   const activeStageKey =
     mode === 'career' && career ? getActiveStageKey(career) : 'dynamo';
-  const theme = useStageTheme(activeStageKey, college?.theme ?? null);
+  const baseTheme = useStageTheme(activeStageKey, college?.theme ?? null);
+  const theme = useMemo(
+    () => (mode === 'career' && career ? getActiveTheme(career) : baseTheme),
+    [mode, career, baseTheme]
+  );
+
+  // Sync CSS custom properties for custom Metro Atlanta school/club colors
+  useEffect(() => {
+    if (mode !== 'career' || !career?.swimmerProfile?.isCustom) return;
+    const root = document.documentElement;
+    root.style.setProperty('--stage-primary', theme.primary);
+    root.style.setProperty('--stage-primary-dark', theme.primaryDark);
+    root.style.setProperty('--stage-accent', theme.accent);
+    root.style.setProperty('--stage-accent-text', theme.accentText);
+    root.style.setProperty('--stage-bg-dark', theme.bgDark);
+    root.style.setProperty('--stage-surface', theme.surface);
+    root.style.setProperty('--stage-border', theme.border);
+  }, [mode, career?.swimmerProfile?.isCustom, theme]);
 
   const toggleSecretBoost = useCallback(() => {
     setSecretBoost((prev) => {
@@ -254,6 +290,8 @@ export function App() {
     showLegacyShop ||
     showMusicModal ||
     showNewCareerConfirm ||
+    showCustomCareerModal ||
+    showInstallModal ||
     showAbandonRaceConfirm;
 
   const isInActiveRace =
@@ -425,7 +463,7 @@ export function App() {
           lastUnfinishedGoal
         )
       );
-      if (wonGold && !meta.seenChristmasEnding) {
+      if (wonGold && !meta.seenChristmasEnding && !career.swimmerProfile?.isCustom) {
         setShowChristmasEnding(true);
       }
       if (wonGold) swimAudio.playFanfare('gold');
@@ -459,25 +497,43 @@ export function App() {
     }
   }, []);
 
-  const launchFreshCareer = useCallback((perks: LegacyPerkId[], perkLevels?: LegacyPerkLevels) => {
-    recordedRunIdRef.current = null;
-    setRunPointsAwarded(null);
-    const fresh = createNewCareer(perks, perkLevels);
-    setCareer(fresh);
-    saveCareerToStorage(fresh);
-    setMode('career');
-  }, []);
+  const launchFreshCareer = useCallback(
+    (
+      perks: LegacyPerkId[],
+      perkLevels?: LegacyPerkLevels,
+      swimmerProfile?: CustomSwimmerProfile | null
+    ) => {
+      recordedRunIdRef.current = null;
+      setRunPointsAwarded(null);
+      const fresh = createNewCareer(perks, perkLevels, swimmerProfile);
+      setCareer(fresh);
+      saveCareerToStorage(fresh);
+      setMode('career');
+    },
+    []
+  );
+
+  const handleCustomCareerStart = useCallback(
+    (profile: CustomSwimmerProfile | null) => {
+      setShowCustomCareerModal(false);
+      setPendingDraftedStats(null);
+      clearCareerStorage();
+      if ((!profile || !profile.isCustom) && !meta.seenIntro) {
+        pendingProfileAfterIntroRef.current = profile;
+        setIntroThenStartCareer(true);
+        setShowIntro(true);
+      } else {
+        launchFreshCareer(meta.unlockedPerks, meta.perkLevels, profile);
+      }
+    },
+    [meta.seenIntro, meta.unlockedPerks, meta.perkLevels, launchFreshCareer]
+  );
 
   const proceedStartNewCareer = useCallback(() => {
     setShowNewCareerConfirm(false);
-    clearCareerStorage();
-    if (!meta.seenIntro) {
-      setIntroThenStartCareer(true);
-      setShowIntro(true);
-    } else {
-      launchFreshCareer(meta.unlockedPerks, meta.perkLevels);
-    }
-  }, [meta.seenIntro, meta.unlockedPerks, meta.perkLevels, launchFreshCareer]);
+    setPendingDraftedStats(null);
+    setShowCustomCareerModal(true);
+  }, []);
 
   const handleStartNewCareerClick = useCallback(() => {
     swimAudio.unlock();
@@ -505,7 +561,9 @@ export function App() {
     });
     if (introThenStartCareer) {
       setIntroThenStartCareer(false);
-      launchFreshCareer(meta.unlockedPerks, meta.perkLevels);
+      const profile = pendingProfileAfterIntroRef.current;
+      pendingProfileAfterIntroRef.current = null;
+      launchFreshCareer(meta.unlockedPerks, meta.perkLevels, profile);
     }
   }, [introThenStartCareer, launchFreshCareer, meta.unlockedPerks, meta.perkLevels]);
 
@@ -1084,6 +1142,85 @@ export function App() {
     </div>
   ) : null;
 
+  const CustomCareerModalEl = showCustomCareerModal ? (
+    <CustomCareerModal
+      initialDraftedStats={pendingDraftedStats}
+      onStartCareer={handleCustomCareerStart}
+      onClose={() => {
+        setShowCustomCareerModal(false);
+        setPendingDraftedStats(null);
+      }}
+    />
+  ) : null;
+
+  const InstallAppModalEl =
+    isBrowserMode && showInstallModal ? (
+      <div
+        className="fixed inset-0 z-[70] flex items-center justify-center bg-black/84 backdrop-blur-sm px-4 safe-top safe-bottom"
+        onClick={() => setShowInstallModal(false)}
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Install as App"
+          className="w-full max-w-sm rounded-2xl border-2 border-[#D6E800] bg-[#061812] p-5 shadow-2xl space-y-3.5 text-left"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <div className="text-[10px] font-black uppercase tracking-[0.22em] text-[#D6E800]">
+                Free Home Screen App
+              </div>
+              <h3 className="text-lg font-black text-white">Install Road to Gold</h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowInstallModal(false)}
+              className="touch-btn px-2.5 py-1 rounded-lg bg-white/10 text-xs font-black text-white/85 cursor-pointer"
+            >
+              Done
+            </button>
+          </div>
+          <p className="text-xs text-white/80 leading-relaxed">
+            Play full-screen with offline saves, no browser bar, and instant icon launch — completely free!
+          </p>
+          <div className="rounded-xl border border-white/15 bg-black/40 p-3 space-y-2 text-xs text-white/90">
+            <div className="font-black text-[#D6E800] text-[11px] uppercase tracking-wider">
+              iPhone / iPad (Safari)
+            </div>
+            <ol className="list-decimal list-inside space-y-1 text-[11px] text-white/85">
+              <li>
+                Tap the <strong className="text-white">Share</strong> button (square with arrow) at the bottom of Safari.
+              </li>
+              <li>
+                Scroll down and tap <strong className="text-white">Add to Home Screen</strong> → <strong className="text-white">Add</strong>.
+              </li>
+            </ol>
+          </div>
+          <div className="rounded-xl border border-white/15 bg-black/40 p-3 space-y-2 text-xs text-white/90">
+            <div className="font-black text-sky-300 text-[11px] uppercase tracking-wider">
+              Android (Chrome)
+            </div>
+            <ol className="list-decimal list-inside space-y-1 text-[11px] text-white/85">
+              <li>
+                Tap the <strong className="text-white">⋮ menu</strong> in the top-right corner of Chrome.
+              </li>
+              <li>
+                Tap <strong className="text-white">Add to Home screen</strong> or <strong className="text-white">Install app</strong>.
+              </li>
+            </ol>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowInstallModal(false)}
+            className="touch-btn w-full py-2.5 rounded-xl bg-[#D6E800] text-[#04381D] font-black text-xs uppercase tracking-wider cursor-pointer"
+          >
+            Got It
+          </button>
+        </div>
+      </div>
+    ) : null;
+
   // ===================== INTRO STORYBOARD =====================
   if (showIntro) {
     return <IntroSequence onComplete={handleIntroComplete} />;
@@ -1124,7 +1261,7 @@ export function App() {
         />
         <div
           className="relative z-10 flex min-h-0 flex-col justify-between flex-1 overflow-y-auto no-scrollbar [&>*]:shrink-0"
-          inert={showLegacyShop || showNewCareerConfirm || showMusicModal}
+          inert={showLegacyShop || showNewCareerConfirm || showMusicModal || showCustomCareerModal || showInstallModal}
         >
         <div className="max-w-md mx-auto w-full flex flex-wrap items-center justify-between gap-y-1">
           <button
@@ -1181,12 +1318,12 @@ export function App() {
             </h1>
             <p className="text-xs sm:text-sm font-semibold text-emerald-100/95 mt-2 max-w-xs mx-auto leading-snug">
               {career && career.screen !== 'career-complete' && savedMeet
-                ? `Welcome back! Next up: ${savedMeet.shortName} (Age ${career.age}). Let's chase Brisbane 2032!`
+                ? `Welcome back, ${getSwimmerDisplayName(career).split(/\s+/)[0]}! Next up: ${savedMeet.shortName} (Age ${career.age}). Let's chase Brisbane 2032!`
                 : meta.totalRuns > 0
                   ? meta.goldWins > 0
                     ? `Best Finish: Olympic Gold Champion (${meta.goldWins} Gold${meta.goldWins === 1 ? '' : 's'}). Ready for another dynasty run?`
                     : `Best Family Rank: #${meta.highestFamilyRank} • ${meta.totalRuns} run${meta.totalRuns === 1 ? '' : 's'} logged. Can you capture Brisbane 2032 Gold?`
-                  : "Thomas, your 200 Back is 1:58.01. Drop 2.02 seconds for AAAA. Brisbane awaits."}
+                  : "Play Thomas's authentic career or create your own Metro Atlanta swimmer. Brisbane 2032 awaits."}
             </p>
             {(!career || career.screen === 'career-complete') && meta.lastUnfinishedGoal && (
               <div className="inline-block mt-2.5 px-3 py-1 rounded-full bg-amber-400/15 border border-amber-300/50 text-[10px] font-black uppercase tracking-wider text-amber-200">
@@ -1204,7 +1341,7 @@ export function App() {
               >
                 Continue Career
                 <span className="block text-[10px] font-extrabold opacity-80 tracking-wide mt-0.5">
-                  Act {career.act} • Age {career.age} • {savedMeet.shortName}
+                  {getSwimmerDisplayName(career)} • Act {career.act} • Age {career.age} • {savedMeet.shortName}
                 </span>
               </button>
             )}
@@ -1257,6 +1394,20 @@ export function App() {
             >
               🧬 Build a Swimmer · Legend Draft
             </button>
+
+            {isBrowserMode && (
+              <button
+                type="button"
+                onClick={() => {
+                  swimAudio.unlock();
+                  swimAudio.playClick();
+                  setShowInstallModal(true);
+                }}
+                className="touch-btn w-full py-2.5 px-4 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/25 text-white/90 font-black text-xs uppercase tracking-wider active:scale-[0.98] cursor-pointer transition-transform"
+              >
+                📲 Install as App (Free)
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-3 text-[10px] font-bold uppercase tracking-widest text-emerald-300/65">
@@ -1290,7 +1441,7 @@ export function App() {
               </h3>
               <div className="rounded-xl border border-white/15 bg-black/35 p-3 text-xs text-white/85 space-y-1">
                 <div className="font-black text-[#D6E800]">
-                  Act {career.act} • Age {career.age}
+                  {getSwimmerDisplayName(career)} • Act {career.act} • Age {career.age}
                 </div>
                 <div>{college ? `#${college.rank} ${college.name}` : theme.name}</div>
                 <div className="text-white/70">Next Meet: {savedMeet.shortName}</div>
@@ -1332,6 +1483,8 @@ export function App() {
             onClose={() => setShowLegacyShop(false)}
           />
         )}
+        {CustomCareerModalEl}
+        {InstallAppModalEl}
         {MusicPickerModal}
       </div>
     );
@@ -1349,6 +1502,12 @@ export function App() {
           muteButton={MuteButton}
           onDraftComplete={handleBuildDraftComplete}
           onAwardLp={handleAwardBuildLp}
+          onStartCareerWithBuild={(drafted) => {
+            swimAudio.unlock();
+            swimAudio.playClick();
+            setPendingDraftedStats(drafted);
+            setShowCustomCareerModal(true);
+          }}
           onExit={() => setMode('title')}
         />
         {achievementToast && (
@@ -1356,6 +1515,7 @@ export function App() {
             {achievementToast}
           </div>
         )}
+        {CustomCareerModalEl}
         {MusicPickerModal}
       </>
     );
@@ -2077,7 +2237,74 @@ export function App() {
             {trophyStatus ?? '📸 Share / Save Trophy Card'}
           </button>
 
-          {career.outcome === 'olympic-gold' && (
+          {/* V16: One-tap Share / Copy Career Recap Text */}
+          <button
+            type="button"
+            onClick={async () => {
+              swimAudio.unlock();
+              swimAudio.playClick();
+              const swimmerName = getSwimmerDisplayName(career);
+              const hsLabel = career.swimmerProfile?.isCustom
+                ? career.swimmerProfile.schoolName
+                : 'Dunwoody High School';
+              const clubLabel = career.swimmerProfile?.isCustom
+                ? career.swimmerProfile.clubName
+                : 'Dynamo Swim Club';
+              const outcomeText =
+                career.outcome === 'olympic-gold'
+                  ? '🥇 Brisbane 2032 Olympic GOLD!'
+                  : career.outcome === 'olympic-podium'
+                    ? '🏅 Brisbane 2032 Olympic Medalist!'
+                    : career.outcome === 'olympic-finalist'
+                      ? '🏊 Brisbane 2032 Olympic Finalist'
+                      : career.outcome === 'ncaa-finalist'
+                        ? '🎓 NCAA D1 Finalist'
+                        : career.outcome === 'missed-recruiting'
+                          ? `🏫 ${hsLabel} Varsity Career`
+                          : '⏱ Olympic Trials Finalist';
+              const medalStr =
+                career.olympicMedals.length > 0
+                  ? `\nMedals: ${career.olympicMedals
+                      .map((m) =>
+                        `${m.medal === 'gold' ? '🥇' : m.medal === 'silver' ? '🥈' : m.medal === 'bronze' ? '🥉' : `#${m.rank}`} ${m.eventLabel} (${formatSwimTime(m.officialTimeSec)})`
+                      )
+                      .join(', ')}`
+                  : '';
+              const bestLine = buildCareerNewspaper(career, college?.name ?? null).bestSwim;
+              const draftedTag = career.swimmerProfile?.draftedStats
+                ? ` (${career.swimmerProfile.draftedStats.overall} OVR Drafted Build)`
+                : '';
+              const shareText = `🏊 ROAD TO GOLD — CAREER RECAP\n${swimmerName}${draftedTag}\n${clubLabel} → ${hsLabel}${college ? ` → ${college.name}` : ''}\n${outcomeText}${medalStr}\nBest Swim: ${bestLine} | Power Pts: ${powerPts}\nPlay free: https://ryan-halligan.github.io/thomas-road-to-gold/`;
+              try {
+                if (typeof navigator !== 'undefined' && navigator.share) {
+                  await navigator.share({
+                    title: `${swimmerName} — Road to Gold Career Recap`,
+                    text: shareText,
+                  });
+                  setRecapCopyStatus('Shared Recap! 🏊');
+                } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                  await navigator.clipboard.writeText(shareText);
+                  setRecapCopyStatus('Copied Recap to Clipboard! 📋');
+                } else {
+                  setRecapCopyStatus('Copy unsupported in this browser');
+                }
+              } catch (err) {
+                if ((err as { name?: string })?.name === 'AbortError') return;
+                try {
+                  await navigator.clipboard?.writeText(shareText);
+                  setRecapCopyStatus('Copied Recap to Clipboard! 📋');
+                } catch {
+                  setRecapCopyStatus('Could not share recap');
+                }
+              }
+              setTimeout(() => setRecapCopyStatus(null), 3000);
+            }}
+            className="touch-btn w-full py-2.5 rounded-xl border border-sky-300/55 bg-sky-950/60 hover:bg-sky-900/60 text-sky-100 font-black text-xs uppercase tracking-wider cursor-pointer active:scale-[0.98] transition-transform"
+          >
+            {recapCopyStatus ?? '📋 Copy / Share Career Recap Text'}
+          </button>
+
+          {career.outcome === 'olympic-gold' && !career.swimmerProfile?.isCustom && (
             <button
               type="button"
               onClick={() => {
@@ -2156,8 +2383,10 @@ export function App() {
           <button
             type="button"
             onClick={() => {
-              clearCareerStorage();
-              launchFreshCareer(meta.unlockedPerks, meta.perkLevels);
+              swimAudio.unlock();
+              swimAudio.playClick();
+              setPendingDraftedStats(null);
+              setShowCustomCareerModal(true);
             }}
             className="touch-btn w-full py-3.5 rounded-2xl font-black text-base uppercase tracking-wider cursor-pointer active:scale-[0.98]"
             style={{ backgroundColor: theme.accent, color: theme.accentText }}
@@ -2310,6 +2539,7 @@ export function App() {
           qualified={career.lastMeetResult.qualified}
           taiwanStandardSec={career.lastMeetResult.taiwanStandardSec ?? null}
           trialsTeamLabel={career.nationalBranch === 'taiwan' ? 'TEAM TAIWAN' : 'TEAM USA'}
+          swimmerName={getSwimmerDisplayName(career)}
           secondaryButtonLabel={
             career.lastMeetResult.meet.order === 12 && !career.lastMeetResult.qualified
               ? 'Practice This Race'
@@ -2387,6 +2617,7 @@ export function App() {
           onClose={() => setShowLegacyShop(false)}
         />
       )}
+      {CustomCareerModalEl}
       {MusicPickerModal}
 
       {/* V9: Christmas Morning Ending — First Olympic Gold Keepsake Modal */}
