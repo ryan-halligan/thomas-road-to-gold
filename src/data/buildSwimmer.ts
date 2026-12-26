@@ -4,6 +4,43 @@ import { TEAM_USA_THEME } from '../theme/stageTheme';
 
 export type BuildTraitId = 'speed' | 'endurance' | 'underwaters' | 'composure' | 'stroke';
 
+export type LetterGrade =
+  | 'S+'
+  | 'S'
+  | 'S-'
+  | 'A+'
+  | 'A'
+  | 'A-'
+  | 'B+'
+  | 'B'
+  | 'B-'
+  | 'C+'
+  | 'C'
+  | 'C-'
+  | 'D+'
+  | 'D'
+  | 'D-'
+  | 'F';
+
+export function ratingToLetterGrade(rating: number): LetterGrade {
+  if (rating >= 98) return 'S+';
+  if (rating >= 95) return 'S';
+  if (rating >= 92) return 'S-';
+  if (rating >= 89) return 'A+';
+  if (rating >= 86) return 'A';
+  if (rating >= 83) return 'A-';
+  if (rating >= 79) return 'B+';
+  if (rating >= 75) return 'B';
+  if (rating >= 71) return 'B-';
+  if (rating >= 66) return 'C+';
+  if (rating >= 60) return 'C';
+  if (rating >= 54) return 'C-';
+  if (rating >= 48) return 'D+';
+  if (rating >= 40) return 'D';
+  if (rating >= 32) return 'D-';
+  return 'F';
+}
+
 export interface BuildTraitMeta {
   id: BuildTraitId;
   label: string;
@@ -26,24 +63,24 @@ export interface LegendSwimmer {
   shortName: string;
   team: string;
   tagline: string;
-  tier: 'goat' | 'olympian' | 'wildcard';
+  tier: 'goat' | 'olympian' | 'wildcard' | 'bust';
   icon: string;
   accentColor: string;
   ratings: Record<BuildTraitId, number>;
 }
 
 export const LEGEND_SWIMMERS: LegendSwimmer[] = [
-  // GOAT TIER (Rare all-around monsters)
+  // ================= GOAT / SUPER GOOD TIER (8 Monsters) =================
   {
     id: 'phelps',
     name: 'Michael Phelps',
     shortName: 'M. Phelps',
     team: 'USA',
-    tagline: '23× Olympic Gold • The GOAT',
+    tagline: '23× Olympic Gold • The Undisputed GOAT',
     tier: 'goat',
     icon: '👑',
     accentColor: '#FACC15',
-    ratings: { speed: 94, endurance: 98, underwaters: 99, composure: 99, stroke: 98 },
+    ratings: { speed: 96, endurance: 99, underwaters: 99, composure: 99, stroke: 99 },
   },
   {
     id: 'marchand',
@@ -54,7 +91,7 @@ export const LEGEND_SWIMMERS: LegendSwimmer[] = [
     tier: 'goat',
     icon: '🇫🇷',
     accentColor: '#60A5FA',
-    ratings: { speed: 92, endurance: 96, underwaters: 99, composure: 97, stroke: 98 },
+    ratings: { speed: 95, endurance: 98, underwaters: 99, composure: 98, stroke: 99 },
   },
   {
     id: 'ledecky',
@@ -65,7 +102,7 @@ export const LEGEND_SWIMMERS: LegendSwimmer[] = [
     tier: 'goat',
     icon: '🔥',
     accentColor: '#F59E0B',
-    ratings: { speed: 86, endurance: 99, underwaters: 78, composure: 99, stroke: 96 },
+    ratings: { speed: 89, endurance: 99, underwaters: 80, composure: 99, stroke: 98 },
   },
   {
     id: 'dressel',
@@ -76,10 +113,54 @@ export const LEGEND_SWIMMERS: LegendSwimmer[] = [
     tier: 'goat',
     icon: '⚡',
     accentColor: '#FDE047',
-    ratings: { speed: 99, endurance: 77, underwaters: 97, composure: 94, stroke: 94 },
+    ratings: { speed: 99, endurance: 80, underwaters: 99, composure: 96, stroke: 96 },
+  },
+  {
+    id: 'pan-zhanle',
+    name: 'Pan Zhanle',
+    shortName: 'Pan Zhanle',
+    team: 'CHN',
+    tagline: '100 Free WR (46.40) • Human Jet Engine',
+    tier: 'goat',
+    icon: '🚀',
+    accentColor: '#FB7185',
+    ratings: { speed: 99, endurance: 95, underwaters: 96, composure: 98, stroke: 98 },
+  },
+  {
+    id: 'thorpe',
+    name: 'Ian Thorpe',
+    shortName: 'I. Thorpe',
+    team: 'AUS',
+    tagline: 'The Thorpedo • 5× Olympic Gold',
+    tier: 'goat',
+    icon: '🦈',
+    accentColor: '#38BDF8',
+    ratings: { speed: 95, endurance: 98, underwaters: 93, composure: 97, stroke: 99 },
+  },
+  {
+    id: 'spitz',
+    name: 'Mark Spitz',
+    shortName: 'M. Spitz',
+    team: 'USA',
+    tagline: '7 Golds in ’72 • Legendary Mustache Power',
+    tier: 'goat',
+    icon: '🥇',
+    accentColor: '#FBBF24',
+    ratings: { speed: 98, endurance: 96, underwaters: 91, composure: 99, stroke: 98 },
+  },
+  {
+    id: 'titmus',
+    name: 'Ariarne Titmus',
+    shortName: 'A. Titmus',
+    team: 'AUS',
+    tagline: 'The Terminator • 400 Free Queen',
+    tier: 'goat',
+    icon: '🇦🇺',
+    accentColor: '#4ADE80',
+    ratings: { speed: 94, endurance: 99, underwaters: 91, composure: 98, stroke: 97 },
   },
 
-  // OLYMPIAN TIER (Distinct strengths & real trade-offs!)
+  // ================= OLYMPIAN TIER (20 Stars) =================
   {
     id: 'murphy',
     name: 'Ryan Murphy',
@@ -145,6 +226,28 @@ export const LEGEND_SWIMMERS: LegendSwimmer[] = [
     icon: '🚀',
     accentColor: '#A78BFA',
     ratings: { speed: 91, endurance: 92, underwaters: 98, composure: 93, stroke: 96 },
+  },
+  {
+    id: 'gretchen-walsh',
+    name: 'Gretchen Walsh',
+    shortName: 'G. Walsh',
+    team: 'USA',
+    tagline: '100 Fly WR • 15m Underwater Rocket',
+    tier: 'olympian',
+    icon: '💥',
+    accentColor: '#F472B6',
+    ratings: { speed: 98, endurance: 84, underwaters: 99, composure: 93, stroke: 95 },
+  },
+  {
+    id: 'chalmers',
+    name: 'Kyle Chalmers',
+    shortName: 'K. Chalmers',
+    team: 'AUS',
+    tagline: '100 Free Closer • Final-25 Surge',
+    tier: 'olympian',
+    icon: '⚡',
+    accentColor: '#FACC15',
+    ratings: { speed: 97, endurance: 88, underwaters: 90, composure: 96, stroke: 93 },
   },
   {
     id: 'mcintosh',
@@ -279,7 +382,7 @@ export const LEGEND_SWIMMERS: LegendSwimmer[] = [
     ratings: { speed: 85, endurance: 97, underwaters: 90, composure: 95, stroke: 93 },
   },
 
-  // HALLIGAN FAMILY & LOCAL WILDCARDS (Fun Easter eggs with real upside & traps!)
+  // ================= HALLIGAN FAMILY & LOCAL WILDCARDS (7) =================
   {
     id: 'uncle-tim',
     name: 'Uncle Tim',
@@ -314,6 +417,17 @@ export const LEGEND_SWIMMERS: LegendSwimmer[] = [
     ratings: { speed: 79, endurance: 93, underwaters: 80, composure: 92, stroke: 84 },
   },
   {
+    id: 'mom-halligan',
+    name: 'Swim Mom (Halligan)',
+    shortName: 'Swim Mom',
+    team: 'FAM',
+    tagline: 'Bleacher Roar & Snack Bag • Unshakeable',
+    tier: 'wildcard',
+    icon: '📣',
+    accentColor: '#F472B6',
+    ratings: { speed: 56, endurance: 78, underwaters: 48, composure: 99, stroke: 62 },
+  },
+  {
     id: 'parker-wheeler',
     name: 'Parker Wheeler',
     shortName: 'Parker W.',
@@ -335,7 +449,351 @@ export const LEGEND_SWIMMERS: LegendSwimmer[] = [
     accentColor: '#D6E800',
     ratings: { speed: 83, endurance: 86, underwaters: 92, composure: 91, stroke: 93 },
   },
+  {
+    id: 'branches-lifeguard',
+    name: 'Branches Lifeguard',
+    shortName: 'Lifeguard',
+    team: 'BRNC',
+    tagline: 'Whistle Ready • Strictly Deck-Only',
+    tier: 'wildcard',
+    icon: '🛟',
+    accentColor: '#FB923C',
+    ratings: { speed: 64, endurance: 58, underwaters: 52, composure: 88, stroke: 60 },
+  },
+
+  // ================= SUPER BAD / BUST TIER (10 Disaster Pulls!) =================
+  {
+    id: 'eric-the-eel',
+    name: 'Eric “The Eel”',
+    shortName: 'Eric The Eel',
+    team: 'EQG',
+    tagline: 'Sydney 2000 Folk Hero • Zero Technique, S- Heart',
+    tier: 'bust',
+    icon: '🐍',
+    accentColor: '#F43F5E',
+    ratings: { speed: 38, endurance: 28, underwaters: 20, composure: 92, stroke: 24 },
+  },
+  {
+    id: 'belly-flop-chad',
+    name: 'Belly-Flop Chad',
+    shortName: 'Chad',
+    team: 'BRO',
+    tagline: 'Cannonball Specialist • Zero Streamline',
+    tier: 'bust',
+    icon: '💦',
+    accentColor: '#FB7185',
+    ratings: { speed: 44, endurance: 34, underwaters: 18, composure: 55, stroke: 26 },
+  },
+  {
+    id: 'floaties-freddy',
+    name: 'Floaties Freddy',
+    shortName: 'Freddy',
+    team: 'KID',
+    tagline: 'Still Wears Water Wings • Shallow End Only',
+    tier: 'bust',
+    icon: '🐥',
+    accentColor: '#F43F5E',
+    ratings: { speed: 25, endurance: 32, underwaters: 15, composure: 42, stroke: 22 },
+  },
+  {
+    id: 'goggles-greg',
+    name: 'Leaky-Goggles Greg',
+    shortName: 'Greg',
+    team: 'REC',
+    tagline: 'Can’t See the Wall • Missed Every Turn',
+    tier: 'bust',
+    icon: '🥽',
+    accentColor: '#EF4444',
+    ratings: { speed: 48, endurance: 52, underwaters: 22, composure: 30, stroke: 36 },
+  },
+  {
+    id: 'doggy-paddle-dave',
+    name: 'Doggy-Paddle Dave',
+    shortName: 'Dave',
+    team: 'DOG',
+    tagline: 'Head-Up Freestyle • Refuses to Flip Turn',
+    tier: 'bust',
+    icon: '🐶',
+    accentColor: '#F43F5E',
+    ratings: { speed: 34, endurance: 45, underwaters: 16, composure: 60, stroke: 20 },
+  },
+  {
+    id: 'lap-lane-larry',
+    name: 'Lap-Lane Larry',
+    shortName: 'Larry',
+    team: 'YMCA',
+    tagline: 'Slow Breaststroke in the Fast Lane',
+    tier: 'bust',
+    icon: '🐢',
+    accentColor: '#FB7185',
+    ratings: { speed: 36, endurance: 64, underwaters: 24, composure: 48, stroke: 35 },
+  },
+  {
+    id: 'cramp-carl',
+    name: 'Pizza-Warmup Carl',
+    shortName: 'Carl',
+    team: 'OOF',
+    tagline: 'Ate 4 Slices Before Finals • Instant Cramp',
+    tier: 'bust',
+    icon: '🍕',
+    accentColor: '#EF4444',
+    ratings: { speed: 68, endurance: 19, underwaters: 42, composure: 28, stroke: 44 },
+  },
+  {
+    id: 'wrong-heat-wes',
+    name: 'False-Start Wes',
+    shortName: 'Wes',
+    team: 'DQ',
+    tagline: 'Dived In During the Backstroke Heat',
+    tier: 'bust',
+    icon: '🚨',
+    accentColor: '#EF4444',
+    ratings: { speed: 58, endurance: 50, underwaters: 40, composure: 14, stroke: 46 },
+  },
+  {
+    id: 'cold-water-kevin',
+    name: 'Cold-Water Kevin',
+    shortName: 'Kevin',
+    team: 'BRR',
+    tagline: 'Takes 20 Minutes Just to Toe-Dip',
+    tier: 'bust',
+    icon: '🥶',
+    accentColor: '#F43F5E',
+    ratings: { speed: 30, endurance: 38, underwaters: 25, composure: 22, stroke: 32 },
+  },
+  {
+    id: 'sinking-sam',
+    name: 'Sinking Sam',
+    shortName: 'Sam',
+    team: 'ANC',
+    tagline: 'Human Anchor • Negative Buoyancy',
+    tier: 'bust',
+    icon: '⚓',
+    accentColor: '#DC2626',
+    ratings: { speed: 22, endurance: 26, underwaters: 14, composure: 35, stroke: 18 },
+  },
 ];
+
+// ================= SELECTABLE MEETS IN BUILD A SWIMMER =================
+export type BuildMeetId =
+  | 'branches-dual'
+  | 'ghsa-state'
+  | 'dynamo-invite'
+  | 'ncaa-finals'
+  | 'us-trials'
+  | 'brisbane-final'
+  | 'legends-wr';
+
+export interface BuildMeetDef {
+  id: BuildMeetId;
+  name: string;
+  shortName: string;
+  location: string;
+  icon: string;
+  course: 'SCY' | 'LCM';
+  difficultyLabel: string;
+  difficultyColor: string;
+  /** Seconds added to (or subtracted from) Olympic Gold pace for the #1 rival on a 200 */
+  rivalPaceOffset200: number;
+  isOlympicArena: boolean;
+  recordLabel: string;
+  lpGold: number;
+  lpPodium: number;
+  lpFinish: number;
+  rivals: {
+    name: string;
+    shortName: string;
+    team: string;
+    capColor: string;
+    suitColor: string;
+    offset: number;
+    pacing: RivalConfig['pacing'];
+    lane: number;
+    isMain?: boolean;
+  }[];
+}
+
+export const BUILD_MEETS: BuildMeetDef[] = [
+  {
+    id: 'branches-dual',
+    name: 'Branches Summer Dual',
+    shortName: 'Branches',
+    location: 'Dunwoody, GA',
+    icon: '🐊',
+    course: 'SCY',
+    difficultyLabel: 'Easy',
+    difficultyColor: '#4ADE80',
+    rivalPaceOffset200: 14.5,
+    isOlympicArena: false,
+    recordLabel: 'POOL REC',
+    lpGold: 12,
+    lpPodium: 8,
+    lpFinish: 5,
+    rivals: [
+      { name: 'Floaties Freddy', shortName: 'Freddy', team: 'KID', capColor: '#FACC15', suitColor: '#0F172A', offset: 6.2, pacing: 'frontHalf', lane: 1 },
+      { name: 'Lap-Lane Larry', shortName: 'Larry', team: 'YMCA', capColor: '#60A5FA', suitColor: '#1E293B', offset: 4.1, pacing: 'even', lane: 2 },
+      { name: 'Liam Brooks', shortName: 'L. Brooks', team: 'SPAL', capColor: '#38BDF8', suitColor: '#0F172A', offset: 1.5, pacing: 'even', lane: 3 },
+      { name: 'Noah Patel', shortName: 'N. Patel', team: 'DWDY', capColor: '#16A34A', suitColor: '#052E16', offset: 0.0, pacing: 'frontHalf', lane: 5, isMain: true },
+      { name: 'Owen Carter', shortName: 'O. Carter', team: 'BRNC', capColor: '#D6E800', suitColor: '#0F172A', offset: 2.1, pacing: 'negative', lane: 6 },
+      { name: 'Pizza-Warmup Carl', shortName: 'Carl', team: 'OOF', capColor: '#EF4444', suitColor: '#111827', offset: 3.4, pacing: 'frontHalf', lane: 7 },
+      { name: 'Doggy-Paddle Dave', shortName: 'Dave', team: 'DOG', capColor: '#FB923C', suitColor: '#1E293B', offset: 7.5, pacing: 'even', lane: 8 },
+    ],
+  },
+  {
+    id: 'ghsa-state',
+    name: 'GHSA State Finals',
+    shortName: 'GHSA State',
+    location: 'Georgia Tech Pool',
+    icon: '🐾',
+    course: 'SCY',
+    difficultyLabel: 'Varsity',
+    difficultyColor: '#38BDF8',
+    rivalPaceOffset200: 8.2,
+    isOlympicArena: false,
+    recordLabel: 'STATE REC',
+    lpGold: 18,
+    lpPodium: 12,
+    lpFinish: 8,
+    rivals: [
+      { name: 'Mason Reed', shortName: 'M. Reed', team: 'WAL', capColor: '#2563EB', suitColor: '#0F172A', offset: 2.9, pacing: 'even', lane: 1 },
+      { name: 'Caleb Vance', shortName: 'C. Vance', team: 'MAR', capColor: '#FACC15', suitColor: '#1E3A8A', offset: 2.0, pacing: 'negative', lane: 2 },
+      { name: 'Ethan Kim', shortName: 'E. Kim', team: 'CHM', capColor: '#0EA5E9', suitColor: '#0F172A', offset: 0.85, pacing: 'even', lane: 3 },
+      { name: 'Parker Wheeler', shortName: 'P. Wheeler', team: 'SA', capColor: '#DC2626', suitColor: '#111827', offset: 0.0, pacing: 'frontHalf', lane: 5, isMain: true },
+      { name: 'Lucas Hayes', shortName: 'L. Hayes', team: 'LAM', capColor: '#A855F7', suitColor: '#0F172A', offset: 1.2, pacing: 'negative', lane: 6 },
+      { name: 'Cole Bennett', shortName: 'C. Bennett', team: 'BRK', capColor: '#16A34A', suitColor: '#052E16', offset: 2.3, pacing: 'even', lane: 7 },
+      { name: 'Dylan Ortiz', shortName: 'D. Ortiz', team: 'DHS', capColor: '#FACC15', suitColor: '#1E293B', offset: 3.1, pacing: 'frontHalf', lane: 8 },
+    ],
+  },
+  {
+    id: 'dynamo-invite',
+    name: 'Dynamo Classic Invite',
+    shortName: 'Dynamo',
+    location: 'Chamblee, GA',
+    icon: '💚',
+    course: 'SCY',
+    difficultyLabel: 'Club Elite',
+    difficultyColor: '#D6E800',
+    rivalPaceOffset200: 5.0,
+    isOlympicArena: false,
+    recordLabel: 'MEET REC',
+    lpGold: 22,
+    lpPodium: 16,
+    lpFinish: 10,
+    rivals: [
+      { name: 'Tanner Cole', shortName: 'T. Cole', team: 'MAC', capColor: '#3B82F6', suitColor: '#0F172A', offset: 2.4, pacing: 'even', lane: 1 },
+      { name: 'Jake Morales', shortName: 'J. Morales', team: 'SPAC', capColor: '#10B981', suitColor: '#064E3B', offset: 1.6, pacing: 'negative', lane: 2 },
+      { name: 'Thomas (Age 14)', shortName: 'Thomas H.', team: 'DYNA', capColor: '#D6E800', suitColor: '#051610', offset: 0.65, pacing: 'negative', lane: 3 },
+      { name: 'Parker Wheeler', shortName: 'P. Wheeler', team: 'SA', capColor: '#EF4444', suitColor: '#111827', offset: 0.0, pacing: 'frontHalf', lane: 5, isMain: true },
+      { name: 'Grant Mercer', shortName: 'G. Mercer', team: 'DYNA', capColor: '#D6E800', suitColor: '#111827', offset: 1.0, pacing: 'even', lane: 6 },
+      { name: 'Eliot Park', shortName: 'E. Park', team: 'GA', capColor: '#DC2626', suitColor: '#0F172A', offset: 1.9, pacing: 'negative', lane: 7 },
+      { name: 'Samir Rao', shortName: 'S. Rao', team: 'SA', capColor: '#F97316', suitColor: '#0F172A', offset: 2.8, pacing: 'frontHalf', lane: 8 },
+    ],
+  },
+  {
+    id: 'ncaa-finals',
+    name: 'NCAA D1 Finals',
+    shortName: 'NCAA D1',
+    location: 'Indianapolis, IN',
+    icon: '🏛️',
+    course: 'SCY',
+    difficultyLabel: 'All-American',
+    difficultyColor: '#FB923C',
+    rivalPaceOffset200: 2.1,
+    isOlympicArena: false,
+    recordLabel: 'NCAA REC',
+    lpGold: 28,
+    lpPodium: 20,
+    lpFinish: 12,
+    rivals: [
+      { name: 'B. Foster', shortName: 'B. Foster', team: 'TEX', capColor: '#EA580C', suitColor: '#111827', offset: 1.85, pacing: 'negative', lane: 1 },
+      { name: 'J. Lasco', shortName: 'J. Lasco', team: 'CAL', capColor: '#FACC15', suitColor: '#0A2540', offset: 1.2, pacing: 'even', lane: 2 },
+      { name: 'H. Kós', shortName: 'H. Kós', team: 'TEX', capColor: '#EA580C', suitColor: '#0F172A', offset: 0.35, pacing: 'negative', lane: 3 },
+      { name: 'L. Marchand', shortName: 'L. Marchand', team: 'ASU', capColor: '#F59E0B', suitColor: '#7F1D1D', offset: 0.0, pacing: 'negative', lane: 5, isMain: true },
+      { name: 'A. Chaney', shortName: 'A. Chaney', team: 'FLA', capColor: '#2563EB', suitColor: '#EA580C', offset: 0.75, pacing: 'frontHalf', lane: 6 },
+      { name: 'Uncle Tim', shortName: 'Uncle Tim', team: 'GT', capColor: '#B3A369', suitColor: '#0F172A', offset: 1.5, pacing: 'even', lane: 7 },
+      { name: 'J. Crooks', shortName: 'J. Crooks', team: 'TENN', capColor: '#FB923C', suitColor: '#111827', offset: 2.1, pacing: 'frontHalf', lane: 8 },
+    ],
+  },
+  {
+    id: 'us-trials',
+    name: 'U.S. Olympic Trials',
+    shortName: 'U.S. Trials',
+    location: 'Lucas Oil Stadium',
+    icon: '🇺🇸',
+    course: 'LCM',
+    difficultyLabel: 'Pro',
+    difficultyColor: '#60A5FA',
+    rivalPaceOffset200: 1.0,
+    isOlympicArena: true,
+    recordLabel: 'TRIALS CUT',
+    lpGold: 32,
+    lpPodium: 22,
+    lpFinish: 15,
+    rivals: [
+      { name: 'Jay Litherland', shortName: 'J. Litherland', team: 'USA', capColor: '#D6E800', suitColor: '#0A3161', offset: 2.0, pacing: 'negative', lane: 1 },
+      { name: 'Jack Aikins', shortName: 'J. Aikins', team: 'USA', capColor: '#38BDF8', suitColor: '#0A3161', offset: 1.35, pacing: 'even', lane: 2 },
+      { name: 'Hunter Armstrong', shortName: 'H. Armstrong', team: 'USA', capColor: '#EF4444', suitColor: '#0A3161', offset: 0.55, pacing: 'frontHalf', lane: 3 },
+      { name: 'Ryan Murphy', shortName: 'R. Murphy', team: 'USA', capColor: '#DC2626', suitColor: '#0A3161', offset: 0.0, pacing: 'even', lane: 5, isMain: true },
+      { name: 'Keaton Jones', shortName: 'K. Jones', team: 'USA', capColor: '#60A5FA', suitColor: '#0A3161', offset: 0.85, pacing: 'negative', lane: 6 },
+      { name: 'Bobby Finke', shortName: 'B. Finke', team: 'USA', capColor: '#2563EB', suitColor: '#0A3161', offset: 1.5, pacing: 'negative', lane: 7 },
+      { name: 'Caeleb Dressel', shortName: 'C. Dressel', team: 'USA', capColor: '#FACC15', suitColor: '#0A3161', offset: 1.8, pacing: 'frontHalf', lane: 8 },
+    ],
+  },
+  {
+    id: 'brisbane-final',
+    name: 'Brisbane 2032 Olympic Final',
+    shortName: 'Olympics',
+    location: 'Brisbane, Australia',
+    icon: '🥇',
+    course: 'LCM',
+    difficultyLabel: 'Olympic',
+    difficultyColor: '#FACC15',
+    rivalPaceOffset200: 0.0,
+    isOlympicArena: true,
+    recordLabel: 'GOLD PACE',
+    lpGold: 38,
+    lpPodium: 26,
+    lpFinish: 18,
+    rivals: [
+      { name: 'Riku Matsuyama', shortName: 'R. Matsuyama', team: 'JPN', capColor: '#E11D48', suitColor: '#0F172A', offset: 2.1, pacing: 'negative', lane: 1 },
+      { name: 'Pieter Coetze', shortName: 'P. Coetze', team: 'RSA', capColor: '#15803D', suitColor: '#FACC15', offset: 1.35, pacing: 'frontHalf', lane: 2 },
+      { name: 'Hubert Kós', shortName: 'H. Kós', team: 'HUN', capColor: '#16A34A', suitColor: '#111827', offset: 0.45, pacing: 'negative', lane: 3 },
+      { name: 'Léon Marchand', shortName: 'L. Marchand', team: 'FRA', capColor: '#2563EB', suitColor: '#0F172A', offset: 0.0, pacing: 'negative', lane: 5, isMain: true },
+      { name: 'Ryan Murphy', shortName: 'R. Murphy', team: 'USA', capColor: '#DC2626', suitColor: '#0A3161', offset: 0.75, pacing: 'even', lane: 6 },
+      { name: 'Thomas Ceccon', shortName: 'T. Ceccon', team: 'ITA', capColor: '#0EA5E9', suitColor: '#0F172A', offset: 1.15, pacing: 'frontHalf', lane: 7 },
+      { name: 'Cameron McEvoy', shortName: 'C. McEvoy', team: 'AUS', capColor: '#EAB308', suitColor: '#14532D', offset: 1.75, pacing: 'frontHalf', lane: 8 },
+    ],
+  },
+  {
+    id: 'legends-wr',
+    name: 'All-Time Legends WR Final',
+    shortName: 'WR Legends',
+    location: 'Hall of Fame Arena',
+    icon: '👑',
+    course: 'LCM',
+    difficultyLabel: 'Mythic',
+    difficultyColor: '#F43F5E',
+    rivalPaceOffset200: -0.65,
+    isOlympicArena: true,
+    recordLabel: 'WORLD REC',
+    lpGold: 55,
+    lpPodium: 35,
+    lpFinish: 22,
+    rivals: [
+      { name: 'Katie Ledecky', shortName: 'K. Ledecky', team: 'USA', capColor: '#F59E0B', suitColor: '#0A3161', offset: 1.05, pacing: 'negative', lane: 1 },
+      { name: 'David Popovici', shortName: 'D. Popovici', team: 'ROU', capColor: '#38BDF8', suitColor: '#0F172A', offset: 0.75, pacing: 'even', lane: 2 },
+      { name: 'Pan Zhanle', shortName: 'Pan Zhanle', team: 'CHN', capColor: '#FB7185', suitColor: '#7F1D1D', offset: 0.25, pacing: 'frontHalf', lane: 3 },
+      { name: 'Michael Phelps', shortName: 'M. Phelps', team: 'USA', capColor: '#FACC15', suitColor: '#051610', offset: 0.0, pacing: 'negative', lane: 5, isMain: true },
+      { name: 'Aaron Peirsol', shortName: 'A. Peirsol', team: 'USA', capColor: '#60A5FA', suitColor: '#0A3161', offset: 0.4, pacing: 'even', lane: 6 },
+      { name: 'Ian Thorpe', shortName: 'I. Thorpe', team: 'AUS', capColor: '#4ADE80', suitColor: '#052E16', offset: 0.65, pacing: 'negative', lane: 7 },
+      { name: 'Caeleb Dressel', shortName: 'C. Dressel', team: 'USA', capColor: '#FDE047', suitColor: '#0A3161', offset: 0.9, pacing: 'frontHalf', lane: 8 },
+    ],
+  },
+];
+
+export function getBuildMeetDef(meetId: BuildMeetId): BuildMeetDef {
+  return BUILD_MEETS.find((m) => m.id === meetId) ?? BUILD_MEETS[5];
+}
 
 /** Deterministic mulberry32 PRNG for Daily Build same-seed challenges */
 export function createSeededRng(seed: number): () => number {
@@ -357,7 +815,7 @@ export function getTodayDateKey(): string {
 }
 
 export function hashDateSeed(dateKey: string, eventId: PlayableEventId): number {
-  const str = `build-swimmer-${dateKey}-${eventId}`;
+  const str = `build-swimmer-v14-${dateKey}-${eventId}`;
   let h = 2166136261;
   for (let i = 0; i < str.length; i++) {
     h ^= str.charCodeAt(i);
@@ -366,7 +824,7 @@ export function hashDateSeed(dateKey: string, eventId: PlayableEventId): number 
   return h >>> 0;
 }
 
-/** Generates a shuffled deck of legends (no repeats in a single build, weighted so GOATs feel exciting) */
+/** Generates a shuffled deck of all 45 swimmers (no repeats in a single build) */
 export function generateLegendDeck(seed: number): LegendSwimmer[] {
   const rng = createSeededRng(seed);
   const pool = [...LEGEND_SWIMMERS];
@@ -384,11 +842,13 @@ export interface LockedTraitPick {
 }
 
 export interface BuildEvaluation {
-  overall: number;
-  grade: 'S+' | 'S' | 'A' | 'B' | 'C';
+  /** Internal numeric score (0–99) used for physics & best-grade persistence */
+  score: number;
+  grade: LetterGrade;
   synergyBonus: number;
   archetype: string;
   projectedTimeSec: number;
+  course: 'SCY' | 'LCM';
 }
 
 /** Event-specific weights so 50 Free rewards Speed while 200 Back rewards Underwaters + Endurance */
@@ -409,7 +869,8 @@ export function getTraitWeightsForEvent(
 
 export function evaluateBuild(
   picks: Partial<Record<BuildTraitId, LockedTraitPick>>,
-  eventId: PlayableEventId
+  eventId: PlayableEventId,
+  meetId: BuildMeetId = 'brisbane-final'
 ): BuildEvaluation {
   const weights = getTraitWeightsForEvent(eventId);
   let weightedSum = 0;
@@ -431,12 +892,9 @@ export function evaluateBuild(
 
   const baseAvg = weightTotal > 0 ? weightedSum / weightTotal : 0;
   const synergyBonus = allFilled && allAbove88 ? 2 : 0;
-  const overall = Math.min(99, Math.round(baseAvg + synergyBonus));
+  const score = Math.min(99, Math.max(0, Math.round(baseAvg + synergyBonus)));
+  const grade = ratingToLetterGrade(score);
 
-  const grade: BuildEvaluation['grade'] =
-    overall >= 97 ? 'S+' : overall >= 93 ? 'S' : overall >= 88 ? 'A' : overall >= 82 ? 'B' : 'C';
-
-  // Determine fun swimmer archetype from highest trait(s)
   const spd = picks.speed?.rating ?? 0;
   const end = picks.endurance?.rating ?? 0;
   const uw = picks.underwaters?.rating ?? 0;
@@ -444,53 +902,62 @@ export function evaluateBuild(
   const tec = picks.stroke?.rating ?? 0;
 
   let archetype = 'All-Around Contender';
-  if (overall >= 97) archetype = 'Olympic GOAT Build';
+  if (score >= 98) archetype = 'Mythic GOAT Build';
+  else if (score >= 95) archetype = 'Olympic Legend Build';
   else if (allFilled && allAbove88) archetype = '5-Tool Olympic Phenom';
-  else if (uw >= 96 && uw >= spd) archetype = 'Underwater Missile';
-  else if (spd >= 96) archetype = 'Pure Sprint Demon';
-  else if (end >= 96) archetype = 'Infinite Iron Lung';
-  else if (cmp >= 96) archetype = 'Ice-Cold Clutch Closer';
-  else if (tec >= 96) archetype = 'Stroke-Rate Technician';
+  else if (score < 36) archetype = 'Human Anchor (Needs Floaties)';
+  else if (score < 50) archetype = 'Doggy-Paddle Survivor';
+  else if (score < 64) archetype = 'Rec-Pool Wildcard';
+  else if (score < 76) archetype = 'Summer League Grinder';
+  else if (uw >= 95 && uw >= spd) archetype = 'Underwater Missile';
+  else if (spd >= 95) archetype = 'Pure Sprint Demon';
+  else if (end >= 95) archetype = 'Infinite Iron Lung';
+  else if (cmp >= 95) archetype = 'Ice-Cold Clutch Closer';
+  else if (tec >= 95) archetype = 'Stroke-Rate Technician';
 
-  // Map 70..99 OVR smoothly to Olympic Final LCM time
   const ev = PLAYABLE_EVENTS[eventId];
-  const goldLcm = ev.olympicGoldScySec * ev.lcmFactor;
+  const meet = getBuildMeetDef(meetId);
+  const goldBase =
+    meet.course === 'LCM'
+      ? ev.olympicGoldScySec * ev.lcmFactor
+      : ev.olympicGoldScySec;
   const distScale = ev.distanceYards === 50 ? 0.24 : ev.distanceYards === 100 ? 0.48 : 1.0;
-  // 96 OVR = right at Olympic Gold pace; 99 OVR = WR pace (-0.75s); 80 OVR = +3.6s back
-  const deltaFromGold = ((96 - Math.max(70, overall)) * 0.22) * distScale;
-  const projectedTimeSec = Number(Math.max(goldLcm - 0.85 * distScale, goldLcm + deltaFromGold).toFixed(2));
 
-  return { overall, grade, synergyBonus, archetype, projectedTimeSec };
+  // Smooth curve across 15..99 score: 96 = Gold pace, 99 = WR pace, 40 = +16.8s back (on 200)
+  const deltaFromGold = (96 - Math.max(15, score)) * 0.28 * distScale;
+  const projectedTimeSec = Number(
+    Math.max(goldBase - 0.9 * distScale, goldBase + deltaFromGold).toFixed(2)
+  );
+
+  return { score, grade, synergyBonus, archetype, projectedTimeSec, course: meet.course };
 }
 
 export function buildSwimmerRaceConfig(
   picks: Record<BuildTraitId, LockedTraitPick>,
   eventId: PlayableEventId,
+  meetId: BuildMeetId = 'brisbane-final',
   secretBoost = false
 ): RaceConfig {
   const ev = PLAYABLE_EVENTS[eventId];
-  const evalRes = evaluateBuild(picks, eventId);
-  const goldLcm = Number((ev.olympicGoldScySec * ev.lcmFactor).toFixed(2));
+  const meet = getBuildMeetDef(meetId);
+  const evalRes = evaluateBuild(picks, eventId, meetId);
+  const goldBase =
+    meet.course === 'LCM'
+      ? ev.olympicGoldScySec * ev.lcmFactor
+      : ev.olympicGoldScySec;
   const distScale = ev.distanceYards === 50 ? 0.24 : ev.distanceYards === 100 ? 0.48 : 1.0;
+  const leadTargetSec = Number(
+    (goldBase + meet.rivalPaceOffset200 * distScale).toFixed(2)
+  );
 
-  const rivalRoster: { name: string; shortName: string; team: string; capColor: string; suitColor: string; offset: number; pacing: RivalConfig['pacing']; lane: number; isMain?: boolean }[] = [
-    { name: 'Riku Matsuyama', shortName: 'R. Matsuyama', team: 'JPN', capColor: '#E11D48', suitColor: '#0F172A', offset: 2.1, pacing: 'negative', lane: 1 },
-    { name: 'Pieter Coetze', shortName: 'P. Coetze', team: 'RSA', capColor: '#15803D', suitColor: '#FACC15', offset: 1.35, pacing: 'frontHalf', lane: 2 },
-    { name: 'Hubert Kós', shortName: 'H. Kós', team: 'HUN', capColor: '#16A34A', suitColor: '#111827', offset: 0.45, pacing: 'negative', lane: 3 },
-    { name: 'Léon Marchand', shortName: 'L. Marchand', team: 'FRA', capColor: '#2563EB', suitColor: '#0F172A', offset: 0.0, pacing: 'negative', lane: 5, isMain: true },
-    { name: 'Ryan Murphy', shortName: 'R. Murphy', team: 'USA', capColor: '#DC2626', suitColor: '#0A3161', offset: 0.75, pacing: 'even', lane: 6 },
-    { name: 'Thomas Ceccon', shortName: 'T. Ceccon', team: 'ITA', capColor: '#0EA5E9', suitColor: '#0F172A', offset: 1.15, pacing: 'frontHalf', lane: 7 },
-    { name: 'Cameron McEvoy', shortName: 'C. McEvoy', team: 'AUS', capColor: '#EAB308', suitColor: '#14532D', offset: 1.75, pacing: 'frontHalf', lane: 8 },
-  ];
-
-  const rivals: RivalConfig[] = rivalRoster.map((r) => ({
-    id: `bs-rival-${r.lane}`,
+  const rivals: RivalConfig[] = meet.rivals.map((r) => ({
+    id: `bs-${meet.id}-rival-${r.lane}`,
     name: r.name,
     shortName: r.shortName,
     team: r.team,
     capColor: r.capColor,
     suitColor: r.suitColor,
-    targetTimeSec: Number((goldLcm + r.offset * distScale).toFixed(2)),
+    targetTimeSec: Number((leadTargetSec + r.offset * distScale).toFixed(2)),
     pacing: r.pacing,
     laneNumber: r.lane,
     isMainRival: r.isMain,
@@ -499,13 +966,13 @@ export function buildSwimmerRaceConfig(
   const strokeVal = picks.stroke.rating;
 
   return {
-    id: `build-swimmer-${eventId}-${Date.now()}`,
-    title: `Build a Swimmer • ${evalRes.overall} OVR (${evalRes.grade})`,
-    subtitle: `${evalRes.archetype} • Brisbane 2032 Olympic Final`,
-    eventLabel: `${ev.label} (LCM)`,
+    id: `build-swimmer-${meet.id}-${eventId}-${Date.now()}`,
+    title: `${meet.name} • Grade ${evalRes.grade}`,
+    subtitle: `${evalRes.archetype} • ${meet.location}`,
+    eventLabel: `${ev.label} (${meet.course})`,
     distanceYards: ev.distanceYards,
     strokeProfile: ev.strokeProfile,
-    poolCourse: 'LCM',
+    poolCourse: meet.course,
     visualLengths: ev.visualLengths,
     gameplayTargetSec: ev.gameplayTargetSec,
     playerTargetTimeSec: evalRes.projectedTimeSec,
@@ -536,9 +1003,9 @@ export function buildSwimmerRaceConfig(
     staminaRecoveryMult: 1 + Math.max(0, picks.endurance.rating - 85) * 0.01,
     startBoostMult: 1 + Math.max(0, picks.composure.rating - 85) * 0.01,
     hasMirroredGoggles: true,
-    suitVisualTier: 'gold',
-    isOlympicArena: true,
-    recordLine: { label: 'GOLD PACE', targetTimeSec: goldLcm },
+    suitVisualTier: evalRes.score >= 88 ? 'gold' : evalRes.score >= 70 ? 'carbon' : 'standard',
+    isOlympicArena: meet.isOlympicArena,
+    recordLine: { label: meet.recordLabel, targetTimeSec: leadTargetSec },
     secretBoost,
     rivals,
     seed: Math.floor(Date.now() % 100000),

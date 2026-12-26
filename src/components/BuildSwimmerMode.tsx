@@ -1,13 +1,18 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  BUILD_MEETS,
   BUILD_TRAITS,
   buildSwimmerRaceConfig,
   evaluateBuild,
   generateLegendDeck,
+  getBuildMeetDef,
   getTodayDateKey,
   hashDateSeed,
+  ratingToLetterGrade,
+  type BuildMeetId,
   type BuildTraitId,
   type LegendSwimmer,
+  type LetterGrade,
   type LockedTraitPick,
 } from '../data/buildSwimmer';
 import { swimAudio } from '../engine/audio';
@@ -28,17 +33,36 @@ interface BuildSwimmerModeProps {
   secretBoost: boolean;
   musicButton: ReactNode;
   muteButton: ReactNode;
-  onAwardLp: (amount: number, buildOvr: number) => void;
+  onAwardLp: (amount: number, buildScore: number) => void;
   onExit: () => void;
 }
 
 const MAX_RESPINS = 2;
 
-function ratingColorClass(rating: number): string {
-  if (rating >= 96) return 'text-amber-300';
-  if (rating >= 90) return 'text-emerald-300';
-  if (rating >= 82) return 'text-sky-300';
-  return 'text-rose-300';
+function gradeTextClass(grade: LetterGrade): string {
+  if (grade === 'S+' || grade === 'S') return 'text-amber-300';
+  if (grade === 'S-') return 'text-yellow-300';
+  if (grade === 'A+' || grade === 'A' || grade === 'A-') return 'text-emerald-300';
+  if (grade === 'B+' || grade === 'B' || grade === 'B-') return 'text-sky-300';
+  if (grade === 'C+' || grade === 'C' || grade === 'C-') return 'text-orange-300';
+  return 'text-rose-400';
+}
+
+function gradeBadgeClass(grade: LetterGrade): string {
+  if (grade === 'S+' || grade === 'S')
+    return 'bg-amber-400 text-slate-950 shadow-[0_0_18px_rgba(250,204,21,0.55)]';
+  if (grade === 'S-') return 'bg-yellow-300 text-slate-950';
+  if (grade === 'A+' || grade === 'A' || grade === 'A-') return 'bg-emerald-400 text-slate-950';
+  if (grade === 'B+' || grade === 'B' || grade === 'B-') return 'bg-sky-400 text-slate-950';
+  if (grade === 'C+' || grade === 'C' || grade === 'C-') return 'bg-orange-400 text-slate-950';
+  return 'bg-rose-500 text-white';
+}
+
+function tierBadgeLabel(tier: LegendSwimmer['tier']): string {
+  if (tier === 'goat') return '👑 GOAT PULL';
+  if (tier === 'bust') return '💀 BUST PULL';
+  if (tier === 'wildcard') return '🎲 WILDCARD';
+  return '🏅 OLYMPIAN';
 }
 
 export function BuildSwimmerMode({
@@ -52,6 +76,7 @@ export function BuildSwimmerMode({
 }: BuildSwimmerModeProps) {
   const [draftVariant, setDraftVariant] = useState<'daily' | 'free'>('daily');
   const [eventId, setEventId] = useState<PlayableEventId>('200-bk');
+  const [meetId, setMeetId] = useState<BuildMeetId>('brisbane-final');
   const [seedCounter, setSeedCounter] = useState(0);
   const [deckIndex, setDeckIndex] = useState(0);
   const [respinsLeft, setRespinsLeft] = useState(MAX_RESPINS);
@@ -66,6 +91,7 @@ export function BuildSwimmerMode({
   const raceStateRef = useRef<RaceState | null>(null);
 
   const todayKey = useMemo(() => getTodayDateKey(), []);
+  const activeMeet = useMemo(() => getBuildMeetDef(meetId), [meetId]);
 
   const deck = useMemo<LegendSwimmer[]>(() => {
     const seed =
@@ -81,7 +107,10 @@ export function BuildSwimmerMode({
     ? (deck[deckIndex % deck.length] ?? null)
     : null;
 
-  const evaluation = useMemo(() => evaluateBuild(picks, eventId), [picks, eventId]);
+  const evaluation = useMemo(
+    () => evaluateBuild(picks, eventId, meetId),
+    [picks, eventId, meetId]
+  );
 
   const triggerBriefSpin = useCallback(() => {
     setSpinning(true);
@@ -113,7 +142,13 @@ export function BuildSwimmerMode({
       if (!currentLegend || picks[traitId] || isDraftComplete) return;
       swimAudio.unlock();
       const rating = currentLegend.ratings[traitId];
-      swimAudio.playFanfare(rating >= 96 ? 'gold' : 'cut');
+      if (rating >= 95) {
+        swimAudio.playFanfare('gold');
+      } else if (rating >= 75) {
+        swimAudio.playFanfare('cut');
+      } else {
+        swimAudio.playClick();
+      }
       const nextPicks: Partial<Record<BuildTraitId, LockedTraitPick>> = {
         ...picks,
         [traitId]: { traitId, legend: currentLegend, rating },
@@ -141,25 +176,30 @@ export function BuildSwimmerMode({
     const fullPicks = picks as Record<BuildTraitId, LockedTraitPick>;
     swimAudio.unlock();
     swimAudio.playFanfare('cut');
-    const cfg = buildSwimmerRaceConfig(fullPicks, eventId, secretBoost);
+    const cfg = buildSwimmerRaceConfig(fullPicks, eventId, meetId, secretBoost);
     raceStateRef.current = createRaceState(cfg);
     setRaceResult(null);
     setLpAwarded(null);
     setRaceVersion((v) => v + 1);
     setPhase('racing');
-  }, [isDraftComplete, picks, eventId, secretBoost]);
+  }, [isDraftComplete, picks, eventId, meetId, secretBoost]);
 
   const handleRaceFinish = useCallback(
     (finishedState: RaceState) => {
       if (!finishedState.result) return;
       const res = finishedState.result;
       setRaceResult(res);
-      const bonusLp = res.rank === 1 ? 25 : res.rank <= 3 ? 15 : 10;
+      const bonusLp =
+        res.rank === 1
+          ? activeMeet.lpGold
+          : res.rank <= 3
+            ? activeMeet.lpPodium
+            : activeMeet.lpFinish;
       setLpAwarded(bonusLp);
-      onAwardLp(bonusLp, evaluation.overall);
+      onAwardLp(bonusLp, evaluation.score);
       swimAudio.playFanfare(res.rank === 1 ? 'gold' : 'cut');
     },
-    [onAwardLp, evaluation.overall]
+    [onAwardLp, evaluation.score, activeMeet]
   );
 
   // ===================== LIVE RACE VIEW =====================
@@ -172,17 +212,17 @@ export function BuildSwimmerMode({
         <header
           className="safe-top shrink-0 px-3 sm:px-5 pb-2 border-b shadow-md"
           style={{
-            background: `linear-gradient(90deg, #06182E, #0A3161)`,
+            background: 'linear-gradient(90deg, #06182E, #0A3161)',
             borderColor: '#FACC1555',
           }}
         >
           <div className="max-w-4xl mx-auto flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-[10px] font-black uppercase tracking-[0.2em] text-amber-300">
-                Build a Swimmer • {evaluation.overall} OVR ({evaluation.grade})
+                {activeMeet.icon} {activeMeet.name} • Grade {evaluation.grade}
               </div>
               <h1 className="text-sm sm:text-base font-black text-white truncate">
-                {evaluation.archetype} — {PLAYABLE_EVENTS[eventId].label}
+                {evaluation.archetype} — {PLAYABLE_EVENTS[eventId].label} ({activeMeet.course})
               </h1>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
@@ -196,7 +236,7 @@ export function BuildSwimmerMode({
                 }}
                 className="touch-btn px-2.5 py-1.5 rounded-lg bg-black/45 border border-amber-300/50 text-amber-200 text-[11px] font-black uppercase cursor-pointer"
               >
-                Back
+                Switch Meet
               </button>
             </div>
           </div>
@@ -214,22 +254,25 @@ export function BuildSwimmerMode({
         {raceResult && (
           <RaceResultsModal
             key={`bs-res-${raceVersion}`}
-            title={`Build Final • ${evaluation.overall} OVR`}
-            eventLabel={`${PLAYABLE_EVENTS[eventId].label} (LCM)`}
+            title={`${activeMeet.name} • Grade ${evaluation.grade}`}
+            eventLabel={`${PLAYABLE_EVENTS[eventId].label} (${activeMeet.course})`}
             result={raceResult}
             theme={theme}
-            isOlympicFinal
+            isOlympicFinal={activeMeet.isOlympicArena}
             bannerMessage={
               raceResult.rank === 1
-                ? `🥇 GOLD WITH YOUR ${evaluation.overall} OVR BUILD! (+${lpAwarded ?? 25} LP)`
+                ? `🥇 GOLD AT ${activeMeet.shortName.toUpperCase()} WITH GRADE ${evaluation.grade}! (+${lpAwarded ?? activeMeet.lpGold} LP)`
                 : raceResult.rank <= 3
-                  ? `🏅 PODIUM (#${raceResult.rank}) WITH ${evaluation.overall} OVR! (+${lpAwarded ?? 15} LP)`
-                  : `Finished #${raceResult.rank}/${raceResult.laneCount} (+${lpAwarded ?? 10} LP)`
+                  ? `🏅 PODIUM (#${raceResult.rank}) WITH GRADE ${evaluation.grade}! (+${lpAwarded ?? activeMeet.lpPodium} LP)`
+                  : `Finished #${raceResult.rank}/${raceResult.laneCount} (+${lpAwarded ?? activeMeet.lpFinish} LP)`
             }
-            primaryButtonLabel="New Build →"
-            onPrimaryAction={() => resetDraft('free', eventId)}
-            secondaryButtonLabel="Race Build Again"
-            onSecondaryAction={handleLaunchRace}
+            primaryButtonLabel="Pick Another Meet →"
+            onPrimaryAction={() => {
+              setRaceResult(null);
+              setPhase('draft');
+            }}
+            secondaryButtonLabel="Spin New Build"
+            onSecondaryAction={() => resetDraft('free', eventId)}
           />
         )}
       </div>
@@ -237,6 +280,8 @@ export function BuildSwimmerMode({
   }
 
   // ===================== DRAFT & REVEAL VIEW =====================
+  const bestGrade = bestBuildOvr > 0 ? ratingToLetterGrade(bestBuildOvr) : null;
+
   return (
     <div
       className="min-h-[100dvh] h-[100dvh] w-full flex flex-col overflow-hidden text-white"
@@ -255,7 +300,7 @@ export function BuildSwimmerMode({
         <div className="max-w-2xl mx-auto flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-[10px] font-black uppercase tracking-[0.22em] text-amber-300">
-              Spin 5 Legends • Pick 1 Trait Each
+              45 Swimmers • GOATs to Busts
             </div>
             <h1 className="text-base sm:text-lg font-black text-white leading-tight truncate">
               BUILD A <span className="text-amber-300">SWIMMER</span>
@@ -274,7 +319,7 @@ export function BuildSwimmerMode({
           </div>
         </div>
 
-        {/* Daily vs Free Spin + Event Pills */}
+        {/* Daily vs Free Spin + Best Grade */}
         <div className="max-w-2xl mx-auto mt-2 flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-1 bg-black/40 p-0.5 rounded-xl border border-white/15">
             <button
@@ -301,13 +346,14 @@ export function BuildSwimmerMode({
             </button>
           </div>
 
-          {bestBuildOvr > 0 && (
-            <span className="omega-digits text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-300/40 text-amber-200">
-              Best OVR: {bestBuildOvr}
+          {bestGrade && (
+            <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-amber-400/15 border border-amber-300/40 text-amber-200">
+              Best Grade: <span className={gradeTextClass(bestGrade)}>{bestGrade}</span>
             </span>
           )}
         </div>
 
+        {/* Event Pills */}
         <div className="max-w-2xl mx-auto mt-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           {PLAYABLE_EVENT_ORDER.map((id) => {
             const active = id === eventId;
@@ -320,10 +366,15 @@ export function BuildSwimmerMode({
                 style={
                   active
                     ? { backgroundColor: '#FACC15', color: '#051610', borderColor: '#FFFFFF' }
-                    : { backgroundColor: 'rgba(0,0,0,0.4)', color: 'rgba(255,255,255,0.85)', borderColor: 'rgba(255,255,255,0.16)' }
+                    : {
+                        backgroundColor: 'rgba(0,0,0,0.4)',
+                        color: 'rgba(255,255,255,0.85)',
+                        borderColor: 'rgba(255,255,255,0.16)',
+                      }
                 }
               >
-                {PLAYABLE_EVENTS[id].shortLabel}{id === '50-fr' ? ' ⚡' : ''}
+                {PLAYABLE_EVENTS[id].shortLabel}
+                {id === '50-fr' ? ' ⚡' : ''}
               </button>
             );
           })}
@@ -342,8 +393,10 @@ export function BuildSwimmerMode({
               style={{
                 background:
                   currentLegend.tier === 'goat'
-                    ? 'linear-gradient(135deg, #2A1F04, #0F172A)'
-                    : 'linear-gradient(135deg, #0A2540, #071422)',
+                    ? 'linear-gradient(135deg, #2D2104, #0F172A)'
+                    : currentLegend.tier === 'bust'
+                      ? 'linear-gradient(135deg, #2E0910, #0F172A)'
+                      : 'linear-gradient(135deg, #0A2540, #071422)',
                 borderColor: currentLegend.accentColor,
               }}
             >
@@ -364,12 +417,7 @@ export function BuildSwimmerMode({
                           color: currentLegend.accentColor,
                         }}
                       >
-                        {currentLegend.team} •{' '}
-                        {currentLegend.tier === 'goat'
-                          ? 'GOAT PULL'
-                          : currentLegend.tier === 'wildcard'
-                            ? 'WILDCARD'
-                            : 'OLYMPIAN'}
+                        {currentLegend.team} • {tierBadgeLabel(currentLegend.tier)}
                       </span>
                       <span className="text-[10px] font-bold text-white/60">
                         Pick {lockedCount + 1}/5
@@ -401,35 +449,97 @@ export function BuildSwimmerMode({
                 </button>
               </div>
               <div className="mt-2.5 pt-2 border-t border-white/10 flex items-center justify-between text-[11px] font-bold text-white/80">
-                <span>Tap ONE open slot below to steal that trait!</span>
+                <span>Tap ONE open slot below to steal that grade!</span>
                 {lockedCount > 0 && (
-                  <span className="omega-digits font-black text-amber-300">
-                    Live OVR: {evaluation.overall}
+                  <span className="font-black text-white/90">
+                    Live Grade:{' '}
+                    <span className={gradeTextClass(evaluation.grade)}>{evaluation.grade}</span>
                   </span>
                 )}
               </div>
             </div>
           ) : (
-            /* COMPLETED BUILD CARD */
-            <div className="rounded-2xl border-2 border-amber-300 bg-gradient-to-br from-[#1B1605] via-[#0A1F38] to-[#06111F] p-4 shadow-[0_0_32px_rgba(250,204,21,0.22)] text-center space-y-2.5">
-              <div className="text-[10px] font-black uppercase tracking-[0.24em] text-amber-300">
-                Build Complete • {PLAYABLE_EVENTS[eventId].label}
-              </div>
-              <div className="flex items-center justify-center gap-4">
-                <div className="px-4 py-2 rounded-2xl bg-amber-400 text-slate-950 font-black text-3xl omega-digits shadow-lg">
-                  {evaluation.grade}
+            /* COMPLETED BUILD CARD + MEET SELECTOR */
+            <div className="rounded-2xl border-2 border-amber-300 bg-gradient-to-br from-[#1B1605] via-[#0A1F38] to-[#06111F] p-4 shadow-[0_0_32px_rgba(250,204,21,0.22)] space-y-3">
+              <div className="text-center">
+                <div className="text-[10px] font-black uppercase tracking-[0.24em] text-amber-300">
+                  Build Complete • {PLAYABLE_EVENTS[eventId].label}
                 </div>
-                <div className="text-left">
-                  <div className="omega-digits text-3xl font-black text-white leading-none">
-                    {evaluation.overall} <span className="text-sm text-amber-300">OVR</span>
+                <div className="flex items-center justify-center gap-4 mt-2">
+                  <div
+                    className={`min-w-[74px] px-4 py-2 rounded-2xl font-black text-3xl tracking-tight ${gradeBadgeClass(evaluation.grade)}`}
+                  >
+                    {evaluation.grade}
                   </div>
-                  <div className="text-xs font-black text-emerald-300 mt-1">
-                    {evaluation.archetype}
+                  <div className="text-left">
+                    <div className="text-sm sm:text-base font-black text-white leading-tight">
+                      {evaluation.archetype}
+                    </div>
+                    <div className="omega-digits text-[11px] font-bold text-white/75 mt-1">
+                      Projected {evaluation.course}:{' '}
+                      <span className="text-amber-300">
+                        {formatSwimTime(evaluation.projectedTimeSec)}
+                      </span>
+                    </div>
+                    {evaluation.synergyBonus > 0 && (
+                      <div className="text-[10px] font-black text-emerald-300 mt-0.5">
+                        ✨ 5-Tool Synergy Bonus Active!
+                      </div>
+                    )}
                   </div>
-                  <div className="omega-digits text-[11px] font-bold text-white/75">
-                    Projected LCM: {formatSwimTime(evaluation.projectedTimeSec)}
-                    {evaluation.synergyBonus > 0 ? ' • +2 5-Tool Bonus!' : ''}
-                  </div>
+                </div>
+              </div>
+
+              {/* 7-Meet Selector */}
+              <div className="pt-2 border-t border-white/15">
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-amber-200">
+                    Choose a Meet to Race ({BUILD_MEETS.length} Meets)
+                  </span>
+                  <span className="text-[10px] font-bold text-white/65">
+                    Gold pays +{activeMeet.lpGold} LP
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                  {BUILD_MEETS.map((m) => {
+                    const selected = m.id === meetId;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          swimAudio.unlock();
+                          swimAudio.playClick();
+                          setMeetId(m.id);
+                        }}
+                        className={`touch-btn rounded-xl p-2 text-left border transition-all cursor-pointer ${
+                          selected
+                            ? 'bg-amber-400/20 border-amber-300 shadow-[0_0_12px_rgba(250,204,21,0.28)]'
+                            : 'bg-black/35 border-white/12 hover:border-white/30'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-black text-white truncate">
+                            {m.icon} {m.shortName}
+                          </span>
+                          <span className="text-[9px] font-black text-white/60 shrink-0">
+                            {m.course}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between mt-0.5">
+                          <span
+                            className="text-[9px] font-black uppercase tracking-wider"
+                            style={{ color: m.difficultyColor }}
+                          >
+                            {m.difficultyLabel}
+                          </span>
+                          <span className="omega-digits text-[9px] font-bold text-amber-300">
+                            +{m.lpGold} LP
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -439,7 +549,7 @@ export function BuildSwimmerMode({
                   onClick={handleLaunchRace}
                   className="touch-btn w-full py-3 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm uppercase tracking-wider cursor-pointer shadow-[0_0_20px_rgba(250,204,21,0.4)] active:scale-[0.98]"
                 >
-                  🏊 Race in Brisbane Final →
+                  {activeMeet.icon} Race {activeMeet.shortName} →
                 </button>
                 <button
                   type="button"
@@ -456,10 +566,13 @@ export function BuildSwimmerMode({
           <div className="space-y-2">
             {BUILD_TRAITS.map((trait) => {
               const locked = picks[trait.id];
-              const previewRating = currentLegend ? currentLegend.ratings[trait.id] : null;
+              const previewGrade = currentLegend
+                ? ratingToLetterGrade(currentLegend.ratings[trait.id])
+                : null;
               const canPick = !locked && !isDraftComplete && currentLegend !== null;
 
               if (locked) {
+                const lockedGrade = ratingToLetterGrade(locked.rating);
                 return (
                   <div
                     key={trait.id}
@@ -481,9 +594,9 @@ export function BuildSwimmerMode({
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <span
-                        className={`omega-digits text-xl font-black ${ratingColorClass(locked.rating)}`}
+                        className={`min-w-[38px] text-center text-xl font-black tracking-tight ${gradeTextClass(lockedGrade)}`}
                       >
-                        {locked.rating}
+                        {lockedGrade}
                       </span>
                       <span className="px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-400/50 text-[9px] font-black uppercase text-emerald-300">
                         Locked
@@ -515,12 +628,12 @@ export function BuildSwimmerMode({
                     </div>
                   </div>
 
-                  {previewRating !== null && (
+                  {previewGrade !== null && (
                     <div className="flex items-center gap-2 shrink-0">
                       <span
-                        className={`omega-digits text-xl font-black ${ratingColorClass(previewRating)}`}
+                        className={`min-w-[38px] text-center text-xl font-black tracking-tight ${gradeTextClass(previewGrade)}`}
                       >
-                        {previewRating}
+                        {previewGrade}
                       </span>
                       <span className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[10px] font-black uppercase tracking-wider">
                         Take

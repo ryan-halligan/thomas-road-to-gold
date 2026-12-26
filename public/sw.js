@@ -1,5 +1,5 @@
 // All requests are relative to the installed GitHub Pages project.
-const CACHE_NAME = 'thomas-rtg-v13-build-swimmer';
+const CACHE_NAME = 'thomas-rtg-v14-build-swimmer-grades-meets';
 const APP_SHELL = [
   './index.html',
   './manifest.webmanifest',
