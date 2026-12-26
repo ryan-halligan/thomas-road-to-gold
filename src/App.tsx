@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AthleteStatsModal } from './components/AthleteStatsModal';
-import { BuildSwimmerMode } from './components/BuildSwimmerMode';
+import { BuildSwimmerMode, type BuildRaceReport } from './components/BuildSwimmerMode';
 import { CareerHub } from './components/CareerHub';
 import { ConfettiBurst } from './components/ConfettiBurst';
 import { EventCardModal } from './components/EventCardModal';
@@ -73,7 +73,10 @@ import {
   loadMetaProgress,
   markChristmasEndingSeen,
   markIntroSeen,
+  recordBuildDraft,
   recordCompletedRun,
+  recordPracticeRaceMeta,
+  recordSecretBoostMeta,
   unlockAchievements,
   unlockLegacyPerk,
   type LegacyPerkId,
@@ -180,6 +183,18 @@ export function App() {
           ? '⚡ HALLIGAN TURBO BOOST: ON (+8% Speed, -25% Stamina)'
           : '⚡ HALLIGAN TURBO BOOST: OFF (Authentic Balance)'
       );
+      if (next) {
+        setMeta((prevMeta) => {
+          const { meta: nextMeta, newlyUnlocked } = recordSecretBoostMeta(prevMeta);
+          if (newlyUnlocked.length > 0) {
+            const def = getAchievementById(newlyUnlocked[0]);
+            if (def) {
+              setAchievementToast(`${def.icon} TROPHY UNLOCKED: ${def.title.toUpperCase()}!`);
+            }
+          }
+          return nextMeta;
+        });
+      }
       return next;
     });
   }, []);
@@ -477,7 +492,17 @@ export function App() {
 
   const handleIntroComplete = useCallback(() => {
     setShowIntro(false);
-    setMeta((prev) => markIntroSeen(prev));
+    setMeta((prev) => {
+      const seen = markIntroSeen(prev);
+      const { meta: nextMeta, newlyUnlocked } = unlockAchievements(seen, ['christmas-spirit']);
+      if (newlyUnlocked.length > 0) {
+        const def = getAchievementById(newlyUnlocked[0]);
+        if (def) {
+          setAchievementToast(`${def.icon} TROPHY UNLOCKED: ${def.title.toUpperCase()}!`);
+        }
+      }
+      return nextMeta;
+    });
     if (introThenStartCareer) {
       setIntroThenStartCareer(false);
       launchFreshCareer(meta.unlockedPerks, meta.perkLevels);
@@ -494,34 +519,31 @@ export function App() {
     setMode('career');
   }, [career]);
 
-  // V7: Track & celebrate all 12 personal Halligan Dynasty achievements automatically
+  // V15: Track & celebrate all 45 Career Mode achievements + cross-mode Century Club triggers
   useEffect(() => {
     if (!career) return;
     const earned: string[] = [];
     const pts = Math.max(computePowerPoints(career), career.bestFamilyPowerPts ?? 0);
     const offeredCount = TOP_25_COLLEGES.filter((c) => isCollegeOffered(c, pts, career.gpa)).length;
+    const winsCount = career.meetHistory.filter((h) => h.rank === 1).length;
+    const rivalWinsCount = career.meetHistory.filter((h) => h.beatMainRival).length;
+    const famRank = getCurrentFamilyRank(pts, career.outcome === 'olympic-gold');
+    const medalsCount = career.olympicMedals.filter((m) => m.medal !== null).length;
 
+    // Original 12
     if (career.meetHistory.some((h) => h.meetId === 'woodie-b-malone' && h.rank === 1)) {
       earned.push('swimmer-of-the-week');
     }
     if (career.dynamoRelayDone && career.log.some((l) => l.text.includes('Dynamo avenged SwimAtlanta'))) {
       earned.push('avenged-028');
     }
-    if ((career.bestTimesScy['200-bk'] ?? 999) <= 115.99) {
-      earned.push('aaaa-club');
-    }
+    if ((career.bestTimesScy['200-bk'] ?? 999) <= 115.99) earned.push('aaaa-club');
     if (career.meetHistory.some((h) => h.meetId === 'ghsa-state' && h.rank === 1)) {
       earned.push('king-of-dekalb');
     }
-    if (offeredCount >= 10) {
-      earned.push('blue-chip-recruit');
-    }
-    if (career.gpa >= 3.9) {
-      earned.push('academic-all-american');
-    }
-    if (career.passedFamilyIds.includes('ryan-halligan')) {
-      earned.push('beat-ryan');
-    }
+    if (offeredCount >= 10) earned.push('blue-chip-recruit');
+    if (career.gpa >= 3.9) earned.push('academic-all-american');
+    if (career.passedFamilyIds.includes('ryan-halligan')) earned.push('beat-ryan');
     if (career.lastMeetResult && career.lastMeetResult.meet.course && career.lastMeetResult.result) {
       const res = career.lastMeetResult.result;
       const is200 = PLAYABLE_EVENTS[career.lastMeetResult.eventId].distanceYards === 200;
@@ -538,12 +560,47 @@ export function App() {
     if (career.outcome === 'olympic-gold' && career.nationalBranch === 'taiwan') {
       earned.push('underdog-legend');
     }
-    if (career.olympicMedals.filter((m) => m.medal !== null).length >= 2) {
-      earned.push('multi-event-monster');
+    if (medalsCount >= 2) earned.push('multi-event-monster');
+    if (career.outcome === 'olympic-gold') earned.push('dynasty-1');
+
+    // 33 New Career Mode Achievements
+    if (career.meetHistory.length >= 1) earned.push('first-dive');
+    if (career.act >= 2) earned.push('act-2-wildcat');
+    if (career.act >= 3 && career.committedCollegeId) earned.push('act-3-collegian');
+    if (career.act >= 4) earned.push('act-4-olympian');
+    if (winsCount >= 3) earned.push('dynamo-champ');
+    if (winsCount >= 6) earned.push('meet-sweeper');
+    if (winsCount >= 10) earned.push('unstoppable-season');
+    if (rivalWinsCount >= 3) earned.push('rival-crusher');
+    if (career.meetHistory.some((h) => h.meetId === 'ncaa-d1' && h.rank === 1)) {
+      earned.push('ncaa-champion');
     }
-    if (career.outcome === 'olympic-gold') {
-      earned.push('dynasty-1');
+    if ((career.qualifiedOlympicEvents?.length ?? 0) >= 1) earned.push('trials-qualifier');
+    if (career.outcome === 'olympic-gold' && career.nationalBranch === 'usa') {
+      earned.push('usa-gold-eagle');
     }
+    if (career.olympicRelayDone) earned.push('olympic-relay-hero');
+    if (career.speed >= 80) earned.push('speed-demon-80');
+    if (career.speed >= 95) earned.push('speed-god-95');
+    if (career.endurance >= 80) earned.push('iron-lungs-80');
+    if (career.endurance >= 95) earned.push('iron-lungs-95');
+    if (career.underwaters >= 80) earned.push('dolphin-king-80');
+    if (career.underwaters >= 95) earned.push('dolphin-king-95');
+    if (career.composure >= 80) earned.push('ice-veins-80');
+    if (career.gpa >= 4.0) earned.push('valedictorian-40');
+    if (pts >= 800) earned.push('power-800');
+    if (pts >= 900) earned.push('power-900');
+    if ((career.unlockedGear?.length ?? 0) >= 3) earned.push('gear-collector');
+    if ((career.visitedCollegeIds?.length ?? 0) >= 1) earned.push('campus-tourist');
+    if (offeredCount >= 20) earned.push('full-ride-sweep');
+    if (career.committedCollegeId === 'georgia-tech') earned.push('gt-yellow-jacket');
+    if (famRank <= 5) earned.push('family-top-5');
+    if (famRank <= 3) earned.push('family-top-3');
+    if ((career.bestTimesScy['200-bk'] ?? 999) < 110.0) earned.push('sub-150-back');
+    if ((career.bestTimesScy['200-bk'] ?? 999) < 102.0) earned.push('sub-142-back');
+    if ((career.bestTimesScy['100-bk'] ?? 999) < 50.0) earned.push('sub-50-back');
+    if ((career.bestTimesScy['50-fr'] ?? 999) < 21.0) earned.push('sub-21-sprint');
+    if (medalsCount >= 3) earned.push('olympic-triple-crown');
 
     if (earned.length === 0) return;
     setMeta((prev) => {
@@ -551,7 +608,8 @@ export function App() {
       if (newlyUnlocked.length > 0) {
         const def = getAchievementById(newlyUnlocked[0]);
         if (def) {
-          setAchievementToast(`${def.icon} TROPHY UNLOCKED: ${def.title.toUpperCase()}!`);
+          const extra = newlyUnlocked.length > 1 ? ` (+${newlyUnlocked.length - 1} more)` : '';
+          setAchievementToast(`${def.icon} TROPHY UNLOCKED: ${def.title.toUpperCase()}!${extra}`);
         }
       }
       return nextMeta;
@@ -692,11 +750,29 @@ export function App() {
       if (!finishedState.result) return;
       if (mode === 'practice') {
         setPracticeResult(finishedState.result);
+        const evIdMap: Record<EventStrokeProfile | '100-bk' | '50-fr', PlayableEventId> = {
+          backstroke: '200-bk',
+          '100-bk': '100-bk',
+          '50-fr': '50-fr',
+          freestyle: '200-fr',
+          butterfly: '200-fl',
+          im: '200-im',
+        };
+        setMeta((prev) => {
+          const { meta: nextMeta, newlyUnlocked } = recordPracticeRaceMeta(prev, evIdMap[practiceEvent]);
+          if (newlyUnlocked.length > 0) {
+            const def = getAchievementById(newlyUnlocked[0]);
+            if (def) {
+              setAchievementToast(`${def.icon} TROPHY UNLOCKED: ${def.title.toUpperCase()}!`);
+            }
+          }
+          return nextMeta;
+        });
         return;
       }
       setCareer((prev) => (prev ? recordMeetResult(prev, finishedState.result!) : prev));
     },
-    [mode]
+    [mode, practiceEvent]
   );
 
   const handleTraining = useCallback((focus: TrainingFocusId) => {
@@ -829,12 +905,55 @@ export function App() {
   }, []);
 
   const handleUnlockPerk = useCallback((perkId: LegacyPerkId) => {
-    setMeta((prev) => unlockLegacyPerk(prev, perkId));
+    setMeta((prev) => {
+      const afterPerk = unlockLegacyPerk(prev, perkId);
+      const { meta: nextMeta, newlyUnlocked } = unlockAchievements(afterPerk, []);
+      if (newlyUnlocked.length > 0) {
+        const def = getAchievementById(newlyUnlocked[0]);
+        if (def) {
+          const extra = newlyUnlocked.length > 1 ? ` (+${newlyUnlocked.length - 1} more)` : '';
+          setAchievementToast(`${def.icon} TROPHY UNLOCKED: ${def.title.toUpperCase()}!${extra}`);
+        }
+      }
+      return nextMeta;
+    });
   }, []);
 
-  const handleAwardBuildLp = useCallback((amount: number, buildOvr: number) => {
-    setMeta((prev) => awardBuildSwimmerBonus(prev, amount, buildOvr));
+  const handleBuildDraftComplete = useCallback((earnedIds: string[]) => {
+    setMeta((prev) => {
+      const { meta: nextMeta, newlyUnlocked } = recordBuildDraft(prev, earnedIds);
+      if (newlyUnlocked.length > 0) {
+        const def = getAchievementById(newlyUnlocked[0]);
+        if (def) {
+          const extra = newlyUnlocked.length > 1 ? ` (+${newlyUnlocked.length - 1} more)` : '';
+          setAchievementToast(`${def.icon} TROPHY UNLOCKED: ${def.title.toUpperCase()}!${extra}`);
+        }
+      }
+      return nextMeta;
+    });
   }, []);
+
+  const handleAwardBuildLp = useCallback(
+    (amount: number, buildScore: number, raceInfo: BuildRaceReport) => {
+      setMeta((prev) => {
+        const { meta: nextMeta, newlyUnlocked } = awardBuildSwimmerBonus(
+          prev,
+          amount,
+          buildScore,
+          raceInfo
+        );
+        if (newlyUnlocked.length > 0) {
+          const def = getAchievementById(newlyUnlocked[0]);
+          if (def) {
+            const extra = newlyUnlocked.length > 1 ? ` (+${newlyUnlocked.length - 1} more)` : '';
+            setAchievementToast(`${def.icon} TROPHY UNLOCKED: ${def.title.toUpperCase()}!${extra}`);
+          }
+        }
+        return nextMeta;
+      });
+    },
+    []
+  );
 
   const handleSelectMusicTrack = useCallback((track: MusicTrackId) => {
     swimAudio.unlock();
@@ -1228,9 +1347,15 @@ export function App() {
           secretBoost={secretBoost}
           musicButton={MusicButton}
           muteButton={MuteButton}
+          onDraftComplete={handleBuildDraftComplete}
           onAwardLp={handleAwardBuildLp}
           onExit={() => setMode('title')}
         />
+        {achievementToast && (
+          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[80] safe-bottom px-4 py-2 rounded-2xl border-2 border-amber-300 bg-[#05070A] shadow-[0_0_24px_rgba(250,204,21,0.45)] text-xs font-black tracking-wide text-amber-200 text-center pointer-events-none">
+            {achievementToast}
+          </div>
+        )}
         {MusicPickerModal}
       </>
     );

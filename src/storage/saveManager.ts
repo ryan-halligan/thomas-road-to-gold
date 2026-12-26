@@ -1,3 +1,4 @@
+import { HALLIGAN_ACHIEVEMENTS } from '../data/achievements';
 import type { PlayableEventId } from '../engine/balance';
 
 export const META_STORAGE_KEY = 'thomas_rtg_meta_v1';
@@ -181,6 +182,34 @@ export interface RunHistoryRecord {
   medalsEarned?: number;
 }
 
+export interface BuildSwimmerStats {
+  draftsCompleted: number;
+  racesCompleted: number;
+  goldsWon: number;
+  dailyRaces: number;
+  freeRaces: number;
+  meetsRaced: string[];
+  meetsWon: string[];
+  eventsRaced: string[];
+  practiceRaces: number;
+  foundSecretBoost: boolean;
+}
+
+export function createDefaultBuildStats(): BuildSwimmerStats {
+  return {
+    draftsCompleted: 0,
+    racesCompleted: 0,
+    goldsWon: 0,
+    dailyRaces: 0,
+    freeRaces: 0,
+    meetsRaced: [],
+    meetsWon: [],
+    eventsRaced: [],
+    practiceRaces: 0,
+    foundSecretBoost: false,
+  };
+}
+
 export interface MetaProgress {
   version: 1;
   totalRuns: number;
@@ -196,15 +225,17 @@ export interface MetaProgress {
   runHistory: RunHistoryRecord[];
   /** Idempotency registry preventing duplicate LP/run/medal awards on reload (B03) */
   awardedRunIds: string[];
-  /** V7: 12 Personal "Halligan Dynasty" Achievement Badges */
+  /** V15: 100 Personal & Cross-Mode Achievement Badges */
   unlockedAchievements: string[];
   seenIntro: boolean;
   /** V9: Christmas Morning keepsake ending shown once on first Olympic Gold */
   seenChristmasEnding?: boolean;
   /** V9: Personal unfinished-business hook shown on the Title Screen after a completed run */
   lastUnfinishedGoal?: string | null;
-  /** V13: Highest Overall score achieved in Build a Swimmer mode */
+  /** V13+: Highest score achieved in Build a Swimmer mode (displayed as Letter Grade) */
   bestBuildOvr?: number;
+  /** V15: Persistent cross-mode & Build a Swimmer counters for 100 achievements */
+  buildStats: BuildSwimmerStats;
 }
 
 export function createDefaultMeta(): MetaProgress {
@@ -226,6 +257,7 @@ export function createDefaultMeta(): MetaProgress {
     seenChristmasEnding: false,
     lastUnfinishedGoal: null,
     bestBuildOvr: 0,
+    buildStats: createDefaultBuildStats(),
   };
 }
 
@@ -247,6 +279,14 @@ export function loadMetaProgress(): MetaProgress {
         ...(Object.keys(perkLevels) as LegacyPerkId[]),
       ])
     );
+    const rawBuild = parsed.buildStats;
+    const buildStats: BuildSwimmerStats = {
+      ...createDefaultBuildStats(),
+      ...(rawBuild ?? {}),
+      meetsRaced: Array.isArray(rawBuild?.meetsRaced) ? rawBuild.meetsRaced : [],
+      meetsWon: Array.isArray(rawBuild?.meetsWon) ? rawBuild.meetsWon : [],
+      eventsRaced: Array.isArray(rawBuild?.eventsRaced) ? rawBuild.eventsRaced : [],
+    };
     return {
       ...createDefaultMeta(),
       ...parsed,
@@ -258,6 +298,7 @@ export function loadMetaProgress(): MetaProgress {
       unlockedAchievements: Array.isArray(parsed.unlockedAchievements)
         ? parsed.unlockedAchievements
         : [],
+      buildStats,
     };
   } catch {
     return createDefaultMeta();
@@ -383,7 +424,88 @@ export function markChristmasEndingSeen(meta: MetaProgress): MetaProgress {
   return next;
 }
 
-/** V7: Idempotently unlock one or more Halligan Dynasty achievement badges */
+/** V15: Evaluate all lifetime, cross-mode, Legacy Shop, & Century Club achievements */
+export function collectMetaAchievements(meta: MetaProgress): string[] {
+  const earned: string[] = [];
+  const bs = meta.buildStats ?? createDefaultBuildStats();
+  const totalPerks = getTotalPerkLevels(meta);
+  const anyPerkMaxed = LEGACY_PERKS.some(
+    (p) => getPerkLevel(meta.perkLevels, meta.unlockedPerks, p.id) >= p.maxLevel
+  );
+  const careerEvents = Object.keys(meta.allTimePRsScy ?? {});
+  const allEventsRaced = new Set<string>([...careerEvents, ...bs.eventsRaced]);
+
+  // Build cumulative milestones
+  if (bs.draftsCompleted >= 1) earned.push('first-draft');
+  if (bs.draftsCompleted >= 5) earned.push('draft-addict-5');
+  if (bs.draftsCompleted >= 15) earned.push('draft-master-15');
+  if (bs.draftsCompleted >= 30) earned.push('draft-legend-30');
+  if (bs.racesCompleted >= 1) earned.push('build-first-race');
+  if (bs.goldsWon >= 1) earned.push('build-first-gold');
+  if (bs.goldsWon >= 10) earned.push('build-10-golds');
+  if (bs.dailyRaces >= 1) earned.push('daily-drafter');
+  if (bs.freeRaces >= 1) earned.push('free-spinner');
+  if (bs.meetsRaced.length >= 7) earned.push('build-meet-collector');
+  if (bs.meetsWon.length >= 7) earned.push('build-meet-sweeper');
+  if (bs.meetsWon.includes('branches-dual')) earned.push('build-win-branches');
+  if (bs.meetsWon.includes('ghsa-state')) earned.push('build-win-ghsa');
+  if (bs.meetsWon.includes('dynamo-invite')) earned.push('build-win-dynamo');
+  if (bs.meetsWon.includes('ncaa-finals')) earned.push('build-win-ncaa');
+  if (bs.meetsWon.includes('us-trials')) earned.push('build-win-trials');
+  if (bs.meetsWon.includes('brisbane-final')) earned.push('build-win-brisbane');
+  if (bs.meetsWon.includes('legends-wr')) earned.push('build-win-legends');
+
+  // Cross-mode & Meta Mastery
+  if (meta.totalRuns >= 1 && bs.racesCompleted >= 1) earned.push('two-way-swimmer');
+  if (meta.goldWins >= 1 && bs.meetsWon.includes('brisbane-final')) {
+    earned.push('double-gold-champ');
+  }
+  if (meta.totalRuns >= 3 && bs.racesCompleted >= 10) earned.push('dual-mode-veteran');
+  if (allEventsRaced.size >= 6) earned.push('event-explorer');
+  if (bs.practiceRaces >= 1) earned.push('practice-warrior');
+  if (bs.foundSecretBoost) earned.push('secret-turbo');
+  if (meta.seenIntro) earned.push('christmas-spirit');
+
+  // Legacy Shop & Lifetime Totals
+  if (totalPerks >= 1) earned.push('first-perk');
+  if (totalPerks >= 5) earned.push('perk-collector-5');
+  if (totalPerks >= 12) earned.push('perk-collector-12');
+  if (totalPerks >= 20) earned.push('perk-collector-20');
+  if (anyPerkMaxed) earned.push('perk-maxed-one');
+  if (totalPerks >= TOTAL_LEGACY_PERK_LEVELS) earned.push('perk-maxed-all');
+  if (meta.totalLegacyEarned >= 250) earned.push('lp-earner-250');
+  if (meta.totalLegacyEarned >= 1000) earned.push('lp-earner-1000');
+  if (meta.totalLegacyEarned >= 3000) earned.push('lp-earner-3000');
+  if (meta.totalRuns >= 3) earned.push('career-veteran-3');
+  if (meta.goldWins >= 5) earned.push('gold-collector-5');
+
+  // Check cross-mode trophy count (10+ Career AND 10+ Build)
+  const existingSet = new Set<string>([...meta.unlockedAchievements, ...earned]);
+  let careerCount = 0;
+  let buildCount = 0;
+  for (const def of HALLIGAN_ACHIEVEMENTS) {
+    if (!existingSet.has(def.id)) continue;
+    if (def.category === 'career') careerCount += 1;
+    else if (def.category === 'build') buildCount += 1;
+  }
+  if (careerCount >= 10 && buildCount >= 10) {
+    earned.push('halligan-all-rounder');
+    existingSet.add('halligan-all-rounder');
+  }
+
+  // #100: The Halligan Century (all 99 other achievements unlocked)
+  const nonCenturyTotal = HALLIGAN_ACHIEVEMENTS.length - 1;
+  const nonCenturyEarned = HALLIGAN_ACHIEVEMENTS.filter(
+    (a) => a.id !== 'century-halligan-goat' && existingSet.has(a.id)
+  ).length;
+  if (nonCenturyEarned >= nonCenturyTotal) {
+    earned.push('century-halligan-goat');
+  }
+
+  return earned;
+}
+
+/** Idempotently unlock one or more achievements + auto-evaluate cross-mode meta trophies */
 export function unlockAchievements(
   meta: MetaProgress,
   ids: string[]
@@ -391,30 +513,116 @@ export function unlockAchievements(
   const existing = Array.isArray(meta.unlockedAchievements)
     ? meta.unlockedAchievements
     : [];
-  const newlyUnlocked = ids.filter((id, idx) => !existing.includes(id) && ids.indexOf(id) === idx);
+  const firstPassNew = ids.filter(Boolean).filter((id, idx, arr) => !existing.includes(id) && arr.indexOf(id) === idx);
+  const interim: MetaProgress =
+    firstPassNew.length > 0
+      ? { ...meta, unlockedAchievements: [...existing, ...firstPassNew] }
+      : meta;
+  const metaEarned = collectMetaAchievements(interim);
+  const secondPassNew = metaEarned.filter(
+    (id, idx, arr) => !interim.unlockedAchievements.includes(id) && arr.indexOf(id) === idx
+  );
+  const newlyUnlocked = [...firstPassNew, ...secondPassNew];
   if (newlyUnlocked.length === 0) {
     return { meta, newlyUnlocked: [] };
   }
   const next: MetaProgress = {
-    ...meta,
-    unlockedAchievements: [...existing, ...newlyUnlocked],
+    ...interim,
+    unlockedAchievements: [...interim.unlockedAchievements, ...secondPassNew],
   };
   saveMetaProgress(next);
   return { meta: next, newlyUnlocked };
 }
 
-/** V13: Award Legacy Points & track highest OVR from Build a Swimmer finals */
+/** V15: Record a completed Build a Swimmer draft & unlock draft achievements */
+export function recordBuildDraft(
+  meta: MetaProgress,
+  extraAchievementIds: string[]
+): { meta: MetaProgress; newlyUnlocked: string[] } {
+  const bs = meta.buildStats ?? createDefaultBuildStats();
+  const updated: MetaProgress = {
+    ...meta,
+    buildStats: {
+      ...bs,
+      draftsCompleted: bs.draftsCompleted + 1,
+    },
+  };
+  saveMetaProgress(updated);
+  return unlockAchievements(updated, ['first-draft', ...extraAchievementIds]);
+}
+
+/** V15: Award LP + record Build a Swimmer race stats & achievements */
 export function awardBuildSwimmerBonus(
   meta: MetaProgress,
   lpAmount: number,
-  buildOvr: number
-): MetaProgress {
-  const next: MetaProgress = {
+  buildScore: number,
+  raceInfo?: {
+    meetId: string;
+    eventId: PlayableEventId;
+    variant: 'daily' | 'free';
+    rank: number;
+    extraAchievementIds?: string[];
+  }
+): { meta: MetaProgress; newlyUnlocked: string[] } {
+  const bs = meta.buildStats ?? createDefaultBuildStats();
+  const wonGold = raceInfo ? raceInfo.rank === 1 : false;
+  const nextMeetsRaced = raceInfo
+    ? Array.from(new Set([...bs.meetsRaced, raceInfo.meetId]))
+    : bs.meetsRaced;
+  const nextMeetsWon =
+    raceInfo && wonGold
+      ? Array.from(new Set([...bs.meetsWon, raceInfo.meetId]))
+      : bs.meetsWon;
+  const nextEventsRaced = raceInfo
+    ? Array.from(new Set([...bs.eventsRaced, raceInfo.eventId]))
+    : bs.eventsRaced;
+
+  const updated: MetaProgress = {
     ...meta,
     legacyPoints: meta.legacyPoints + Math.max(0, Math.round(lpAmount)),
     totalLegacyEarned: meta.totalLegacyEarned + Math.max(0, Math.round(lpAmount)),
-    bestBuildOvr: Math.max(meta.bestBuildOvr ?? 0, Math.round(buildOvr)),
+    bestBuildOvr: Math.max(meta.bestBuildOvr ?? 0, Math.round(buildScore)),
+    buildStats: {
+      ...bs,
+      racesCompleted: bs.racesCompleted + (raceInfo ? 1 : 0),
+      goldsWon: bs.goldsWon + (wonGold ? 1 : 0),
+      dailyRaces: bs.dailyRaces + (raceInfo?.variant === 'daily' ? 1 : 0),
+      freeRaces: bs.freeRaces + (raceInfo?.variant === 'free' ? 1 : 0),
+      meetsRaced: nextMeetsRaced,
+      meetsWon: nextMeetsWon,
+      eventsRaced: nextEventsRaced,
+    },
   };
-  saveMetaProgress(next);
-  return next;
+  saveMetaProgress(updated);
+  return unlockAchievements(updated, raceInfo?.extraAchievementIds ?? []);
+}
+
+export function recordPracticeRaceMeta(
+  meta: MetaProgress,
+  eventId?: PlayableEventId
+): { meta: MetaProgress; newlyUnlocked: string[] } {
+  const bs = meta.buildStats ?? createDefaultBuildStats();
+  const updated: MetaProgress = {
+    ...meta,
+    buildStats: {
+      ...bs,
+      practiceRaces: bs.practiceRaces + 1,
+      eventsRaced: eventId ? Array.from(new Set([...bs.eventsRaced, eventId])) : bs.eventsRaced,
+    },
+  };
+  saveMetaProgress(updated);
+  return unlockAchievements(updated, ['practice-warrior']);
+}
+
+export function recordSecretBoostMeta(
+  meta: MetaProgress
+): { meta: MetaProgress; newlyUnlocked: string[] } {
+  const bs = meta.buildStats ?? createDefaultBuildStats();
+  if (bs.foundSecretBoost) return { meta, newlyUnlocked: [] };
+  const updated: MetaProgress = {
+    ...meta,
+    buildStats: { ...bs, foundSecretBoost: true },
+  };
+  saveMetaProgress(updated);
+  return unlockAchievements(updated, ['secret-turbo']);
 }

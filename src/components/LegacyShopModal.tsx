@@ -1,5 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
-import { HALLIGAN_ACHIEVEMENTS } from '../data/achievements';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ACHIEVEMENT_COUNTS,
+  HALLIGAN_ACHIEVEMENTS,
+  type AchievementCategory,
+} from '../data/achievements';
 import { PLAYABLE_EVENTS, type PlayableEventId } from '../engine/balance';
 import { formatSwimTime } from '../engine/raceEngine';
 import { swimAudio } from '../engine/audio';
@@ -21,6 +25,25 @@ interface LegacyShopModalProps {
   onClose: () => void;
 }
 
+function categoryBadge(cat: AchievementCategory): { label: string; className: string } {
+  if (cat === 'career') {
+    return {
+      label: 'Career',
+      className: 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300',
+    };
+  }
+  if (cat === 'build') {
+    return {
+      label: 'Build Mode',
+      className: 'bg-sky-500/20 border-sky-400/40 text-sky-300',
+    };
+  }
+  return {
+    label: 'Both Modes',
+    className: 'bg-amber-500/20 border-amber-400/45 text-amber-200',
+  };
+}
+
 export function LegacyShopModal({
   meta,
   theme,
@@ -29,8 +52,34 @@ export function LegacyShopModal({
 }: LegacyShopModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<'perks' | 'trophies'>('perks');
+  const [catFilter, setCatFilter] = useState<'all' | AchievementCategory>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'earned' | 'locked'>('all');
+
   const unlockedAchs = Array.isArray(meta.unlockedAchievements) ? meta.unlockedAchievements : [];
+  const unlockedSet = useMemo(() => new Set(unlockedAchs), [unlockedAchs]);
   const totalLevels = getTotalPerkLevels(meta);
+  const pctComplete = Math.round((unlockedAchs.length / HALLIGAN_ACHIEVEMENTS.length) * 100);
+
+  const earnedByCategory = useMemo(() => {
+    const counts = { all: 0, career: 0, build: 0, meta: 0 };
+    for (const a of HALLIGAN_ACHIEVEMENTS) {
+      if (unlockedSet.has(a.id)) {
+        counts.all += 1;
+        counts[a.category] += 1;
+      }
+    }
+    return counts;
+  }, [unlockedSet]);
+
+  const filteredAchievements = useMemo(() => {
+    return HALLIGAN_ACHIEVEMENTS.filter((ach) => {
+      if (catFilter !== 'all' && ach.category !== catFilter) return false;
+      const earned = unlockedSet.has(ach.id);
+      if (statusFilter === 'earned' && !earned) return false;
+      if (statusFilter === 'locked' && earned) return false;
+      return true;
+    });
+  }, [catFilter, statusFilter, unlockedSet]);
 
   useEffect(() => {
     dialogRef.current?.focus({ preventScroll: true });
@@ -93,7 +142,7 @@ export function LegacyShopModal({
             {[
               { label: 'Runs', val: meta.totalRuns },
               { label: 'Golds', val: meta.goldWins },
-              { label: 'Medals', val: meta.medals },
+              { label: 'Trophies', val: `${unlockedAchs.length}/${HALLIGAN_ACHIEVEMENTS.length}` },
               { label: 'Best Fam', val: `#${meta.highestFamilyRank}` },
             ].map((s) => (
               <div
@@ -102,7 +151,7 @@ export function LegacyShopModal({
                 style={{ backgroundColor: theme.surface }}
               >
                 <div
-                  className="omega-digits text-lg font-black"
+                  className="omega-digits text-base sm:text-lg font-black"
                   style={{ color: theme.accent }}
                 >
                   {s.val}
@@ -143,41 +192,133 @@ export function LegacyShopModal({
           </div>
 
           {tab === 'trophies' ? (
-            <div className="space-y-2">
-              {HALLIGAN_ACHIEVEMENTS.map((ach) => {
-                const earned = unlockedAchs.includes(ach.id);
-                return (
+            <div className="space-y-2.5">
+              {/* Overall Century Club Progress Bar */}
+              <div className="rounded-xl border border-amber-300/35 bg-black/35 p-2.5 space-y-1.5">
+                <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider">
+                  <span className="text-amber-300">Halligan Century Club</span>
+                  <span className="omega-digits text-white">
+                    {unlockedAchs.length} / {HALLIGAN_ACHIEVEMENTS.length} ({pctComplete}%)
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
                   <div
-                    key={ach.id}
-                    className={`rounded-xl border p-2.5 sm:p-3 flex items-center gap-3 ${
-                      earned
-                        ? 'border-amber-300/70 bg-amber-500/15'
-                        : 'border-white/12 bg-black/30 opacity-65'
-                    }`}
-                  >
-                    <div className="w-10 h-10 rounded-xl bg-black/40 border border-white/15 flex items-center justify-center text-xl shrink-0">
-                      {earned ? ach.icon : '🔒'}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="font-black text-sm text-white leading-tight">
-                        {ach.title}
-                      </div>
-                      <p className="text-[11px] text-white/75 mt-0.5 leading-snug">
-                        {ach.description}
-                      </p>
-                    </div>
-                    <span
-                      className={`shrink-0 px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
-                        earned
-                          ? 'bg-emerald-500/25 border border-emerald-400/50 text-emerald-300'
-                          : 'bg-white/10 text-white/55'
+                    className="h-full rounded-full transition-all duration-300"
+                    style={{
+                      width: `${pctComplete}%`,
+                      background: `linear-gradient(90deg, ${theme.accent}, #FACC15)`,
+                    }}
+                  />
+                </div>
+                <div className="text-[10px] text-white/65">
+                  Play both <strong className="text-emerald-300">Career</strong> &amp;{' '}
+                  <strong className="text-sky-300">Build a Swimmer</strong> to unlock all 100!
+                </div>
+              </div>
+
+              {/* Category Filter Pills */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: 'All', count: `${earnedByCategory.all}/${ACHIEVEMENT_COUNTS.all}` },
+                    { id: 'career', label: '🏊 Career', count: `${earnedByCategory.career}/${ACHIEVEMENT_COUNTS.career}` },
+                    { id: 'build', label: '🧬 Build', count: `${earnedByCategory.build}/${ACHIEVEMENT_COUNTS.build}` },
+                    { id: 'meta', label: '🌟 Both', count: `${earnedByCategory.meta}/${ACHIEVEMENT_COUNTS.meta}` },
+                  ] as const
+                ).map((c) => {
+                  const active = catFilter === c.id;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setCatFilter(c.id)}
+                      className={`touch-btn px-2 py-1.5 rounded-lg border text-[10px] font-black uppercase cursor-pointer flex flex-col items-center leading-tight ${
+                        active
+                          ? 'bg-amber-400 text-slate-950 border-white'
+                          : 'bg-black/40 text-white/80 border-white/15'
                       }`}
                     >
-                      {earned ? 'Earned' : 'Locked'}
-                    </span>
-                  </div>
-                );
-              })}
+                      <span>{c.label}</span>
+                      <span className="omega-digits text-[9px] opacity-80">{c.count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Status Filter */}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold text-white/60">
+                  Showing {filteredAchievements.length} trophies
+                </span>
+                <div className="flex items-center gap-1 bg-black/40 p-0.5 rounded-lg border border-white/10">
+                  {(['all', 'earned', 'locked'] as const).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setStatusFilter(st)}
+                      className={`px-2 py-0.5 rounded text-[9px] font-black uppercase cursor-pointer ${
+                        statusFilter === st
+                          ? 'bg-white/20 text-white'
+                          : 'text-white/55'
+                      }`}
+                    >
+                      {st}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Filtered Trophy Cards */}
+              {filteredAchievements.length === 0 ? (
+                <div className="rounded-xl border border-white/10 bg-black/30 p-5 text-center text-xs text-white/60">
+                  No trophies match this filter yet.
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {filteredAchievements.map((ach) => {
+                    const earned = unlockedSet.has(ach.id);
+                    const badge = categoryBadge(ach.category);
+                    return (
+                      <div
+                        key={ach.id}
+                        className={`rounded-xl border p-2.5 flex items-center gap-2.5 ${
+                          earned
+                            ? 'border-amber-300/70 bg-amber-500/15'
+                            : 'border-white/12 bg-black/30 opacity-70'
+                        }`}
+                      >
+                        <div className="w-9 h-9 rounded-xl bg-black/40 border border-white/15 flex items-center justify-center text-lg shrink-0">
+                          {earned ? ach.icon : '🔒'}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-black text-xs sm:text-sm text-white leading-tight">
+                              {ach.title}
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.2 rounded border text-[8px] font-black uppercase ${badge.className}`}
+                            >
+                              {badge.label}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-white/75 mt-0.5 leading-snug">
+                            {ach.description}
+                          </p>
+                        </div>
+                        <span
+                          className={`shrink-0 px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
+                            earned
+                              ? 'bg-emerald-500/25 border border-emerald-400/50 text-emerald-300'
+                              : 'bg-white/10 text-white/55'
+                          }`}
+                        >
+                          {earned ? 'Earned' : 'Locked'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           ) : (
             <>

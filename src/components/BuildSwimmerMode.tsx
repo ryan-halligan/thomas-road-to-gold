@@ -27,13 +27,22 @@ import type { StageTheme } from '../theme/stageTheme';
 import { PoolCanvas } from './PoolCanvas';
 import { RaceResultsModal } from './RaceResultsModal';
 
+export interface BuildRaceReport {
+  meetId: BuildMeetId;
+  eventId: PlayableEventId;
+  variant: 'daily' | 'free';
+  rank: number;
+  extraAchievementIds: string[];
+}
+
 interface BuildSwimmerModeProps {
   theme: StageTheme;
   bestBuildOvr: number;
   secretBoost: boolean;
   musicButton: ReactNode;
   muteButton: ReactNode;
-  onAwardLp: (amount: number, buildScore: number) => void;
+  onDraftComplete: (earnedAchievementIds: string[]) => void;
+  onAwardLp: (amount: number, buildScore: number, raceInfo: BuildRaceReport) => void;
   onExit: () => void;
 }
 
@@ -65,12 +74,21 @@ function tierBadgeLabel(tier: LegendSwimmer['tier']): string {
   return '🏅 OLYMPIAN';
 }
 
+const HALLIGAN_LEGEND_IDS = new Set([
+  'uncle-tim',
+  'coach-dad',
+  'ryan-halligan',
+  'mom-halligan',
+  'thomas-dynamo',
+]);
+
 export function BuildSwimmerMode({
   theme,
   bestBuildOvr,
   secretBoost,
   musicButton,
   muteButton,
+  onDraftComplete,
   onAwardLp,
   onExit,
 }: BuildSwimmerModeProps) {
@@ -155,11 +173,38 @@ export function BuildSwimmerMode({
       };
       setPicks(nextPicks);
       setDeckIndex((i) => i + 1);
-      if (Object.keys(nextPicks).length < BUILD_TRAITS.length) {
+
+      const completedList = Object.values(nextPicks) as LockedTraitPick[];
+      if (completedList.length < BUILD_TRAITS.length) {
         triggerBriefSpin();
+      } else {
+        const finalEval = evaluateBuild(nextPicks, eventId, meetId);
+        const earned: string[] = [];
+        if (respinsLeft === MAX_RESPINS) earned.push('no-respin-nerves');
+        if (finalEval.score >= 83) earned.push('grade-a-build');
+        if (finalEval.score >= 92) earned.push('grade-s-build');
+        if (finalEval.grade === 'S+') earned.push('grade-s-plus-build');
+        if (finalEval.synergyBonus > 0) earned.push('five-tool-phenom');
+        if (finalEval.score <= 53) earned.push('disaster-build');
+
+        const goatCount = completedList.filter((p) => p.legend.tier === 'goat').length;
+        const bustCount = completedList.filter((p) => p.legend.tier === 'bust').length;
+        if (goatCount >= 1) earned.push('steal-from-goat');
+        if (goatCount >= 3) earned.push('goat-squad');
+        if (bustCount >= 1) earned.push('steal-from-bust');
+        if (bustCount >= 3) earned.push('full-bust-meme');
+        if (completedList.some((p) => HALLIGAN_LEGEND_IDS.has(p.legend.id))) {
+          earned.push('halligan-dna');
+        }
+        if (completedList.some((p) => p.legend.id === 'phelps')) earned.push('phelps-factor');
+        if (completedList.some((p) => p.legend.id === 'marchand')) earned.push('marchand-magic');
+        if (completedList.some((p) => p.legend.id === 'sinking-sam')) earned.push('sinking-sam-club');
+        if (completedList.some((p) => p.legend.id === 'eric-the-eel')) earned.push('eric-the-eel-heart');
+
+        onDraftComplete(earned);
       }
     },
-    [currentLegend, picks, isDraftComplete, triggerBriefSpin]
+    [currentLegend, picks, isDraftComplete, triggerBriefSpin, eventId, meetId, respinsLeft, onDraftComplete]
   );
 
   const handleRespin = useCallback(() => {
@@ -196,10 +241,21 @@ export function BuildSwimmerMode({
             ? activeMeet.lpPodium
             : activeMeet.lpFinish;
       setLpAwarded(bonusLp);
-      onAwardLp(bonusLp, evaluation.score);
+
+      const extraAchs: string[] = [];
+      if (res.rank === 1 && eventId === '50-fr') extraAchs.push('build-50-sprint-gold');
+      if (res.rank === 1 && evaluation.score <= 70) extraAchs.push('build-underdog-gold');
+
+      onAwardLp(bonusLp, evaluation.score, {
+        meetId,
+        eventId,
+        variant: draftVariant,
+        rank: res.rank,
+        extraAchievementIds: extraAchs,
+      });
       swimAudio.playFanfare(res.rank === 1 ? 'gold' : 'cut');
     },
-    [onAwardLp, evaluation.score, activeMeet]
+    [onAwardLp, evaluation.score, activeMeet, meetId, eventId, draftVariant]
   );
 
   // ===================== LIVE RACE VIEW =====================
