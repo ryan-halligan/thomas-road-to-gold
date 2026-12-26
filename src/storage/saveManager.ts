@@ -10,10 +10,20 @@ export type LegacyPerkId =
   | 'uncle-tim-mindset'
   | 'halligan-bloodline';
 
+export type LegacyPerkLevels = Partial<Record<LegacyPerkId, number>>;
+
 export interface LegacyPerkDef {
   id: LegacyPerkId;
   name: string;
+  /** Level 1 entry cost (kept for backward compatibility) */
   cost: number;
+  /** Escalating LP cost for each level (length === maxLevel) */
+  levelCosts: number[];
+  maxLevel: number;
+  /** Numeric bonus added per level */
+  effectPerLevel: number;
+  /** Formats the cumulative bonus at a given level (1..maxLevel) */
+  formatBonus: (level: number) => string;
   bonusLabel: string;
   description: string;
   icon: string;
@@ -24,7 +34,11 @@ export const LEGACY_PERKS: LegacyPerkDef[] = [
     id: 'branches-ribbons',
     name: 'Branches Ribbons',
     cost: 40,
-    bonusLabel: '+4 Starting Speed',
+    levelCosts: [40, 95, 180],
+    maxLevel: 3,
+    effectPerLevel: 2,
+    formatBonus: (lvl) => `+${lvl * 2} Starting Speed`,
+    bonusLabel: '+2 Speed / Lv (Max +6)',
     description: 'Summer-league muscle memory from age 5 gives you faster starts from day one.',
     icon: '🐊',
   },
@@ -32,7 +46,11 @@ export const LEGACY_PERKS: LegacyPerkDef[] = [
     id: 'parka-zen',
     name: 'Parka Zen',
     cost: 60,
-    bonusLabel: '-15% Training Fatigue',
+    levelCosts: [60, 140, 260],
+    maxLevel: 3,
+    effectPerLevel: 6,
+    formatBonus: (lvl) => `-${lvl * 6}% Training Fatigue`,
+    bonusLabel: '-6% Fatigue / Lv (Max -18%)',
     description: 'Calm pre-race recovery inside the parka cuts training exhaustion across every act.',
     icon: '🧥',
   },
@@ -40,7 +58,11 @@ export const LEGACY_PERKS: LegacyPerkDef[] = [
     id: 'dynamo-grit',
     name: 'Dynamo Grit (#DynaDNA)',
     cost: 80,
-    bonusLabel: '+12% Taper Peak Bonus',
+    levelCosts: [80, 165, 290, 460],
+    maxLevel: 4,
+    effectPerLevel: 4,
+    formatBonus: (lvl) => `+${lvl * 4}% Taper Peak Bonus`,
+    bonusLabel: '+4% Taper / Lv (Max +16%)',
     description: 'Coded For Excellence: rest sessions convert more stored fitness into Championship taper.',
     icon: '💚',
   },
@@ -48,7 +70,11 @@ export const LEGACY_PERKS: LegacyPerkDef[] = [
     id: 'bowman-underwaters',
     name: 'Bob Bowman Underwaters',
     cost: 100,
-    bonusLabel: '+15% Gold Flip-Turn Boost',
+    levelCosts: [100, 210, 360, 560],
+    maxLevel: 4,
+    effectPerLevel: 5,
+    formatBonus: (lvl) => `+${lvl * 5}% Gold Flip-Turn Boost`,
+    bonusLabel: '+5% Gold Turn / Lv (Max +20%)',
     description: 'Relentless 15m dolphin kicks turn every gold wall into a rocket launch.',
     icon: '🚀',
   },
@@ -56,7 +82,11 @@ export const LEGACY_PERKS: LegacyPerkDef[] = [
     id: 'uncle-tim-mindset',
     name: "Uncle Tim's Trials Mindset",
     cost: 120,
-    bonusLabel: '+12% Stamina Recovery',
+    levelCosts: [120, 240, 400, 610, 880],
+    maxLevel: 5,
+    effectPerLevel: 4,
+    formatBonus: (lvl) => `+${lvl * 4}% Stamina Recovery`,
+    bonusLabel: '+4% Stamina / Lv (Max +20%)',
     description: 'Channel U.S. Olympic Trials grit to recover faster between alternating strokes.',
     icon: '🦋',
   },
@@ -64,11 +94,66 @@ export const LEGACY_PERKS: LegacyPerkDef[] = [
     id: 'halligan-bloodline',
     name: 'Halligan Bloodline',
     cost: 140,
-    bonusLabel: '+12% Recruiting Prestige',
+    levelCosts: [140, 270, 440, 660, 940, 1280],
+    maxLevel: 6,
+    effectPerLevel: 3,
+    formatBonus: (lvl) => `+${lvl * 3}% Recruiting Prestige`,
+    bonusLabel: '+3% Prestige / Lv (Max +18%)',
     description: 'Legacy family name opens elite Top 25 NCAA doors & extra Power Point pull.',
     icon: '🏛️',
   },
 ];
+
+export const TOTAL_LEGACY_PERK_LEVELS = LEGACY_PERKS.reduce(
+  (sum, p) => sum + p.maxLevel,
+  0
+);
+
+export function getLegacyPerkDef(perkId: LegacyPerkId): LegacyPerkDef | undefined {
+  return LEGACY_PERKS.find((p) => p.id === perkId);
+}
+
+export function normalizePerkLevels(
+  perkLevels?: LegacyPerkLevels | null,
+  unlockedPerks?: LegacyPerkId[] | null
+): LegacyPerkLevels {
+  const result: LegacyPerkLevels = {};
+  const unlocked = Array.isArray(unlockedPerks) ? unlockedPerks : [];
+  for (const def of LEGACY_PERKS) {
+    const raw = perkLevels && typeof perkLevels[def.id] === 'number' ? perkLevels[def.id]! : 0;
+    const migrated = raw > 0 ? raw : unlocked.includes(def.id) ? 1 : 0;
+    const clamped = Math.max(0, Math.min(def.maxLevel, Math.floor(migrated)));
+    if (clamped > 0) {
+      result[def.id] = clamped;
+    }
+  }
+  return result;
+}
+
+export function getPerkLevel(
+  perkLevels: LegacyPerkLevels | undefined,
+  unlockedPerks: LegacyPerkId[] | undefined,
+  perkId: LegacyPerkId
+): number {
+  const def = getLegacyPerkDef(perkId);
+  if (!def) return 0;
+  const raw = perkLevels && typeof perkLevels[perkId] === 'number' ? perkLevels[perkId]! : 0;
+  const lvl = raw > 0 ? raw : unlockedPerks?.includes(perkId) ? 1 : 0;
+  return Math.max(0, Math.min(def.maxLevel, Math.floor(lvl)));
+}
+
+export function getPerkNextCost(perkId: LegacyPerkId, currentLevel: number): number | null {
+  const def = getLegacyPerkDef(perkId);
+  if (!def || currentLevel >= def.maxLevel) return null;
+  return def.levelCosts[currentLevel] ?? null;
+}
+
+export function getTotalPerkLevels(meta: Pick<MetaProgress, 'perkLevels' | 'unlockedPerks'>): number {
+  return LEGACY_PERKS.reduce(
+    (sum, def) => sum + getPerkLevel(meta.perkLevels, meta.unlockedPerks, def.id),
+    0
+  );
+}
 
 export type CareerOutcome =
   | 'olympic-gold'
@@ -104,6 +189,8 @@ export interface MetaProgress {
   legacyPoints: number;
   totalLegacyEarned: number;
   unlockedPerks: LegacyPerkId[];
+  /** V12: Multi-level upgrade ranks per legacy perk */
+  perkLevels: LegacyPerkLevels;
   allTimePRsScy: Partial<Record<PlayableEventId, number>>;
   highestFamilyRank: number; // 10 = bottom, 1 = Olympic Gold
   runHistory: RunHistoryRecord[];
@@ -127,6 +214,7 @@ export function createDefaultMeta(): MetaProgress {
     legacyPoints: 0,
     totalLegacyEarned: 0,
     unlockedPerks: [],
+    perkLevels: {},
     allTimePRsScy: {},
     highestFamilyRank: 10,
     runHistory: [],
@@ -148,10 +236,19 @@ export function loadMetaProgress(): MetaProgress {
     const awardedRunIds = Array.isArray(parsed.awardedRunIds)
       ? parsed.awardedRunIds
       : runHistory.map((r) => r.id);
+    const unlockedPerks = Array.isArray(parsed.unlockedPerks) ? parsed.unlockedPerks : [];
+    const perkLevels = normalizePerkLevels(parsed.perkLevels, unlockedPerks);
+    const syncedUnlocked = Array.from(
+      new Set<LegacyPerkId>([
+        ...unlockedPerks,
+        ...(Object.keys(perkLevels) as LegacyPerkId[]),
+      ])
+    );
     return {
       ...createDefaultMeta(),
       ...parsed,
-      unlockedPerks: Array.isArray(parsed.unlockedPerks) ? parsed.unlockedPerks : [],
+      unlockedPerks: syncedUnlocked,
+      perkLevels,
       allTimePRsScy: parsed.allTimePRsScy ?? {},
       runHistory,
       awardedRunIds,
@@ -192,13 +289,26 @@ export function computeLegacyPointsForRun(params: {
 }
 
 export function unlockLegacyPerk(meta: MetaProgress, perkId: LegacyPerkId): MetaProgress {
-  if (meta.unlockedPerks.includes(perkId)) return meta;
-  const def = LEGACY_PERKS.find((p) => p.id === perkId);
-  if (!def || meta.legacyPoints < def.cost) return meta;
+  const def = getLegacyPerkDef(perkId);
+  if (!def) return meta;
+  const currentLevel = getPerkLevel(meta.perkLevels, meta.unlockedPerks, perkId);
+  if (currentLevel >= def.maxLevel) return meta;
+  const nextCost = getPerkNextCost(perkId, currentLevel);
+  if (nextCost === null || meta.legacyPoints < nextCost) return meta;
+
+  const nextLevels: LegacyPerkLevels = {
+    ...normalizePerkLevels(meta.perkLevels, meta.unlockedPerks),
+    [perkId]: currentLevel + 1,
+  };
+  const nextUnlocked = meta.unlockedPerks.includes(perkId)
+    ? meta.unlockedPerks
+    : [...meta.unlockedPerks, perkId];
+
   const next: MetaProgress = {
     ...meta,
-    legacyPoints: meta.legacyPoints - def.cost,
-    unlockedPerks: [...meta.unlockedPerks, perkId],
+    legacyPoints: meta.legacyPoints - nextCost,
+    unlockedPerks: nextUnlocked,
+    perkLevels: nextLevels,
   };
   saveMetaProgress(next);
   return next;

@@ -1,5 +1,5 @@
 // All requests are relative to the installed GitHub Pages project.
-const CACHE_NAME = 'thomas-rtg-v11-sprint-edition';
+const CACHE_NAME = 'thomas-rtg-v12-legacy-tiers';
 const APP_SHELL = [
   './index.html',
   './manifest.webmanifest',

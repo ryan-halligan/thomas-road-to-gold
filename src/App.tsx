@@ -64,7 +64,9 @@ import {
   type CareerState,
 } from './engine/sim';
 import {
+  TOTAL_LEGACY_PERK_LEVELS,
   computeLegacyPointsForRun,
+  getTotalPerkLevels,
   isRunAlreadyAwarded,
   loadMetaProgress,
   markChristmasEndingSeen,
@@ -73,6 +75,7 @@ import {
   unlockAchievements,
   unlockLegacyPerk,
   type LegacyPerkId,
+  type LegacyPerkLevels,
   type MetaProgress,
 } from './storage/saveManager';
 import { DYNAMO_THEME, useStageTheme } from './theme/stageTheme';
@@ -439,10 +442,10 @@ export function App() {
     }
   }, []);
 
-  const launchFreshCareer = useCallback((perks: LegacyPerkId[]) => {
+  const launchFreshCareer = useCallback((perks: LegacyPerkId[], perkLevels?: LegacyPerkLevels) => {
     recordedRunIdRef.current = null;
     setRunPointsAwarded(null);
-    const fresh = createNewCareer(perks);
+    const fresh = createNewCareer(perks, perkLevels);
     setCareer(fresh);
     saveCareerToStorage(fresh);
     setMode('career');
@@ -455,9 +458,9 @@ export function App() {
       setIntroThenStartCareer(true);
       setShowIntro(true);
     } else {
-      launchFreshCareer(meta.unlockedPerks);
+      launchFreshCareer(meta.unlockedPerks, meta.perkLevels);
     }
-  }, [meta.seenIntro, meta.unlockedPerks, launchFreshCareer]);
+  }, [meta.seenIntro, meta.unlockedPerks, meta.perkLevels, launchFreshCareer]);
 
   const handleStartNewCareerClick = useCallback(() => {
     swimAudio.unlock();
@@ -475,9 +478,9 @@ export function App() {
     setMeta((prev) => markIntroSeen(prev));
     if (introThenStartCareer) {
       setIntroThenStartCareer(false);
-      launchFreshCareer(meta.unlockedPerks);
+      launchFreshCareer(meta.unlockedPerks, meta.perkLevels);
     }
-  }, [introThenStartCareer, launchFreshCareer, meta.unlockedPerks]);
+  }, [introThenStartCareer, launchFreshCareer, meta.unlockedPerks, meta.perkLevels]);
 
   const continueSavedCareer = useCallback(() => {
     if (!career) return;
@@ -1124,7 +1127,7 @@ export function App() {
             <span>•</span>
             <span>Golds: {meta.goldWins}</span>
             <span>•</span>
-            <span>Perks: {meta.unlockedPerks.length}/6</span>
+            <span>Upgrades: {getTotalPerkLevels(meta)}/{TOTAL_LEGACY_PERK_LEVELS}</span>
           </div>
         </div>
 
@@ -1993,7 +1996,7 @@ export function App() {
             type="button"
             onClick={() => {
               clearCareerStorage();
-              launchFreshCareer(meta.unlockedPerks);
+              launchFreshCareer(meta.unlockedPerks, meta.perkLevels);
             }}
             className="touch-btn w-full py-3.5 rounded-2xl font-black text-base uppercase tracking-wider cursor-pointer active:scale-[0.98]"
             style={{ backgroundColor: theme.accent, color: theme.accentText }}

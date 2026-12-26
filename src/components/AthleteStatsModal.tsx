@@ -1,5 +1,6 @@
 import { getCurrentFamilyRank } from '../data/familyLegacy';
 import { computePowerPoints, type CareerState } from '../engine/sim';
+import { getLegacyPerkDef, getPerkLevel } from '../storage/saveManager';
 import type { StageTheme } from '../theme/stageTheme';
 import { PortraitAvatar } from './PortraitAvatar';
 
@@ -135,19 +136,26 @@ export function AthleteStatsModal({
                 Active Legacy Perks
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {career.activePerks.map((p) => (
-                  <span
-                    key={p}
-                    className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border"
-                    style={{
-                      borderColor: `${theme.accent}55`,
-                      backgroundColor: `${theme.accent}1A`,
-                      color: theme.accent,
-                    }}
-                  >
-                    {p.replace(/-/g, ' ')}
-                  </span>
-                ))}
+                {career.activePerks.map((p) => {
+                  const def = getLegacyPerkDef(p);
+                  const lvl = getPerkLevel(career.activePerkLevels, career.activePerks, p);
+                  const label = def
+                    ? `${def.name} · Lv ${lvl}/${def.maxLevel}`
+                    : p.replace(/-/g, ' ');
+                  return (
+                    <span
+                      key={p}
+                      className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border"
+                      style={{
+                        borderColor: `${theme.accent}55`,
+                        backgroundColor: `${theme.accent}1A`,
+                        color: theme.accent,
+                      }}
+                    >
+                      {label}
+                    </span>
+                  );
+                })}
               </div>
             </div>
           )}

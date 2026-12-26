@@ -5,6 +5,10 @@ import { formatSwimTime } from '../engine/raceEngine';
 import { swimAudio } from '../engine/audio';
 import {
   LEGACY_PERKS,
+  TOTAL_LEGACY_PERK_LEVELS,
+  getPerkLevel,
+  getPerkNextCost,
+  getTotalPerkLevels,
   type LegacyPerkId,
   type MetaProgress,
 } from '../storage/saveManager';
@@ -26,6 +30,7 @@ export function LegacyShopModal({
   const dialogRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<'perks' | 'trophies'>('perks');
   const unlockedAchs = Array.isArray(meta.unlockedAchievements) ? meta.unlockedAchievements : [];
+  const totalLevels = getTotalPerkLevels(meta);
 
   useEffect(() => {
     dialogRef.current?.focus({ preventScroll: true });
@@ -41,7 +46,7 @@ export function LegacyShopModal({
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm px-3 sm:px-5 safe-top safe-bottom">
+    <div className="fixed inset-0 z-50 h-[100dvh] flex items-center justify-center bg-black/80 backdrop-blur-sm px-3 sm:px-5 safe-top safe-bottom">
       <div
         ref={dialogRef}
         tabIndex={-1}
@@ -77,7 +82,7 @@ export function LegacyShopModal({
               {meta.legacyPoints} LP
             </div>
             <div className="text-[10px] font-bold text-white/80 mt-0.5">
-              {meta.unlockedPerks.length}/{LEGACY_PERKS.length} Perks
+              {totalLevels}/{TOTAL_LEGACY_PERK_LEVELS} Upgrades
             </div>
           </div>
         </div>
@@ -109,7 +114,7 @@ export function LegacyShopModal({
             ))}
           </div>
 
-          {/* V7: Crisp Perks | 🏆 Trophies (X/12) Tab Switcher */}
+          {/* Perks | Trophies Tab Switcher */}
           <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-black/45 border border-white/15">
             <button
               type="button"
@@ -121,7 +126,7 @@ export function LegacyShopModal({
                   : { color: 'rgba(255,255,255,0.75)' }
               }
             >
-              ⚡ Perks ({meta.unlockedPerks.length}/{LEGACY_PERKS.length})
+              ⚡ Perks ({totalLevels}/{TOTAL_LEGACY_PERK_LEVELS})
             </button>
             <button
               type="button"
@@ -176,105 +181,152 @@ export function LegacyShopModal({
             </div>
           ) : (
             <>
-          {/* Perks List */}
-          <div className="space-y-2">
-            <div className="text-[10px] font-black uppercase tracking-wider text-white/65">
-              Permanent Career Perks
-            </div>
-            {LEGACY_PERKS.map((perk) => {
-              const owned = meta.unlockedPerks.includes(perk.id);
-              const canAfford = meta.legacyPoints >= perk.cost;
-              return (
-                <div
-                  key={perk.id}
-                  className={`rounded-xl border p-2.5 sm:p-3 flex items-center gap-3 ${
-                    owned
-                      ? 'border-emerald-400/50 bg-emerald-950/30'
-                      : 'border-white/15 bg-white/[0.04]'
-                  }`}
-                >
-                  <div className="w-10 h-10 rounded-xl bg-black/35 border border-white/15 flex items-center justify-center text-xl shrink-0">
-                    {perk.icon}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center flex-wrap gap-1.5">
-                      <span className="font-black text-sm text-white">
-                        {perk.name}
-                      </span>
-                      <span
-                        className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded"
-                        style={{
-                          backgroundColor: `${theme.accent}24`,
-                          color: theme.accent,
-                        }}
-                      >
-                        {perk.bonusLabel}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-white/70 mt-0.5">
-                      {perk.description}
-                    </p>
-                  </div>
-
-                  {owned ? (
-                    <span className="shrink-0 px-2 py-1 rounded-full bg-emerald-500/25 border border-emerald-400/50 text-[9px] font-black uppercase text-emerald-300 text-center leading-tight">
-                      Owned • Next Career
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={!canAfford}
-                      onClick={() => {
-                        swimAudio.unlock();
-                        swimAudio.playFanfare('cut');
-                        onUnlockPerk(perk.id);
-                      }}
-                      className={`touch-btn shrink-0 min-h-[44px] px-3.5 py-2 rounded-xl font-black text-xs uppercase cursor-pointer transition-transform active:scale-95 ${
-                        canAfford ? '' : 'opacity-40 cursor-not-allowed'
-                      }`}
-                      style={
-                        canAfford
-                          ? { backgroundColor: theme.accent, color: theme.accentText }
-                          : { backgroundColor: 'rgba(255,255,255,0.12)', color: '#FFFFFF' }
-                      }
-                    >
-                      {perk.cost} LP
-                    </button>
-                  )}
+              {/* Multi-Level Perks List */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-white/65">
+                    Permanent Career Upgrades
+                  </span>
+                  <span className="text-[10px] font-bold text-white/55">
+                    Applies on Next Career
+                  </span>
                 </div>
-              );
-            })}
-          </div>
+                {LEGACY_PERKS.map((perk) => {
+                  const level = getPerkLevel(meta.perkLevels, meta.unlockedPerks, perk.id);
+                  const isMaxed = level >= perk.maxLevel;
+                  const nextCost = getPerkNextCost(perk.id, level);
+                  const canAfford = nextCost !== null && meta.legacyPoints >= nextCost;
+                  const activeBonusText =
+                    level > 0 ? perk.formatBonus(level) : `Lv 1: ${perk.formatBonus(1)}`;
+                  const nextBonusText =
+                    !isMaxed && level > 0 ? `Next: ${perk.formatBonus(level + 1)}` : null;
 
-          {/* All-Time PRs */}
-          {prEntries.length > 0 && (
-            <div
-              className="rounded-xl border border-white/12 p-3"
-              style={{ backgroundColor: theme.surface }}
-            >
-              <div className="text-[10px] font-black uppercase tracking-wider text-white/65 mb-1.5">
-                All-Time Raced Personal Bests (SCY)
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {prEntries.map((evId) => (
-                  <div
-                    key={evId}
-                    className="rounded-lg bg-black/35 px-2.5 py-1.5 flex items-center justify-between text-xs"
-                  >
-                    <span className="font-bold text-white/80">
-                      {PLAYABLE_EVENTS[evId].shortLabel}
-                    </span>
-                    <span
-                      className="omega-digits font-black"
-                      style={{ color: theme.accent }}
+                  return (
+                    <div
+                      key={perk.id}
+                      className={`rounded-xl border p-2.5 sm:p-3 flex items-center gap-3 ${
+                        isMaxed
+                          ? 'border-emerald-400/60 bg-emerald-950/35'
+                          : level > 0
+                            ? 'border-amber-300/40 bg-white/[0.06]'
+                            : 'border-white/15 bg-white/[0.04]'
+                      }`}
                     >
-                      {formatSwimTime(meta.allTimePRsScy[evId]!)}
-                    </span>
-                  </div>
-                ))}
+                      <div className="w-10 h-10 rounded-xl bg-black/35 border border-white/15 flex items-center justify-center text-xl shrink-0">
+                        {perk.icon}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center flex-wrap gap-1.5">
+                          <span className="font-black text-sm text-white leading-tight">
+                            {perk.name}
+                          </span>
+                          <span
+                            className="omega-digits text-[9px] font-black uppercase px-1.5 py-0.5 rounded"
+                            style={
+                              isMaxed
+                                ? { backgroundColor: 'rgba(16,185,129,0.28)', color: '#6EE7B7' }
+                                : { backgroundColor: `${theme.accent}24`, color: theme.accent }
+                            }
+                          >
+                            {isMaxed ? `MAX Lv ${perk.maxLevel}` : `Lv ${level}/${perk.maxLevel}`}
+                          </span>
+                        </div>
+
+                        {/* Segmented level progress bar */}
+                        <div className="flex items-center gap-1 mt-1.5">
+                          {Array.from({ length: perk.maxLevel }).map((_, idx) => {
+                            const filled = idx < level;
+                            return (
+                              <span
+                                key={idx}
+                                className="h-1.5 flex-1 rounded-full transition-colors"
+                                style={{
+                                  backgroundColor: filled
+                                    ? isMaxed
+                                      ? '#34D399'
+                                      : theme.accent
+                                    : 'rgba(255,255,255,0.14)',
+                                }}
+                              />
+                            );
+                          })}
+                        </div>
+
+                        <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 mt-1 text-[10px] font-black">
+                          <span style={{ color: level > 0 ? '#6EE7B7' : theme.accent }}>
+                            {activeBonusText}
+                          </span>
+                          {nextBonusText && (
+                            <span className="text-white/60">• {nextBonusText}</span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-white/65 mt-0.5 leading-snug">
+                          {perk.description}
+                        </p>
+                      </div>
+
+                      {isMaxed ? (
+                        <span className="shrink-0 px-2.5 py-1.5 rounded-full bg-emerald-500/25 border border-emerald-400/50 text-[10px] font-black uppercase text-emerald-300 text-center leading-tight">
+                          Maxed ✓
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!canAfford}
+                          onClick={() => {
+                            swimAudio.unlock();
+                            swimAudio.playFanfare(level + 1 === perk.maxLevel ? 'gold' : 'cut');
+                            onUnlockPerk(perk.id);
+                          }}
+                          className={`touch-btn shrink-0 min-h-[44px] px-3 py-1.5 rounded-xl font-black text-xs uppercase cursor-pointer transition-transform active:scale-95 flex flex-col items-center justify-center leading-tight ${
+                            canAfford ? '' : 'opacity-40 cursor-not-allowed'
+                          }`}
+                          style={
+                            canAfford
+                              ? { backgroundColor: theme.accent, color: theme.accentText }
+                              : { backgroundColor: 'rgba(255,255,255,0.12)', color: '#FFFFFF' }
+                          }
+                        >
+                          <span className="text-[9px] opacity-85">
+                            {level === 0 ? 'Unlock' : `Lv ${level + 1}`}
+                          </span>
+                          <span className="omega-digits">{nextCost} LP</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
-            </div>
-          )}
+
+              {/* All-Time PRs */}
+              {prEntries.length > 0 && (
+                <div
+                  className="rounded-xl border border-white/12 p-3"
+                  style={{ backgroundColor: theme.surface }}
+                >
+                  <div className="text-[10px] font-black uppercase tracking-wider text-white/65 mb-1.5">
+                    All-Time Raced Personal Bests (SCY)
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {prEntries.map((evId) => (
+                      <div
+                        key={evId}
+                        className="rounded-lg bg-black/35 px-2.5 py-1.5 flex items-center justify-between text-xs"
+                      >
+                        <span className="font-bold text-white/80">
+                          {PLAYABLE_EVENTS[evId].shortLabel}
+                        </span>
+                        <span
+                          className="omega-digits font-black"
+                          style={{ color: theme.accent }}
+                        >
+                          {formatSwimTime(meta.allTimePRsScy[evId]!)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </>
           )}
         </div>

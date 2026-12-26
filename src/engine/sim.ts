@@ -14,7 +14,13 @@ import {
   type MeetDefinition,
 } from '../data/meets';
 import type { StageTransitionData } from '../components/StageTransitionModal';
-import type { CareerOutcome, LegacyPerkId } from '../storage/saveManager';
+import {
+  getPerkLevel,
+  normalizePerkLevels,
+  type CareerOutcome,
+  type LegacyPerkId,
+  type LegacyPerkLevels,
+} from '../storage/saveManager';
 import {
   DUNWOODY_THEME,
   TAIWAN_THEME,
@@ -123,6 +129,8 @@ export interface CareerState {
   nextLogId: number;
   /** Day 3 & V2: Story Events, Family Legacy, Stage Screens & Multi-Event Olympics */
   activePerks: LegacyPerkId[];
+  /** V12: Active multi-level legacy perk ranks for this career */
+  activePerkLevels?: LegacyPerkLevels;
   seenEventIds: string[];
   activeEvent: StoryEventCard | null;
   eventsThisMeet: number;
@@ -207,10 +215,15 @@ export function getTeamTagForCareer(career: CareerState): string {
   return career.nationalBranch === 'taiwan' ? 'TWN' : 'USA';
 }
 
-export function createNewCareer(unlockedPerks: LegacyPerkId[] = []): CareerState {
+export function createNewCareer(
+  unlockedPerks: LegacyPerkId[] = [],
+  perkLevels?: LegacyPerkLevels
+): CareerState {
   const start = BALANCE.startingStats;
   const firstMeet = getMeetForStep(1, 'usa');
-  const hasRibbons = unlockedPerks.includes('branches-ribbons');
+  const normalizedLevels = normalizePerkLevels(perkLevels, unlockedPerks);
+  const activePerkIds = Object.keys(normalizedLevels) as LegacyPerkId[];
+  const ribbonsLevel = getPerkLevel(normalizedLevels, activePerkIds, 'branches-ribbons');
   const state: CareerState = {
     version: 1,
     createdAt: Date.now(),
@@ -220,7 +233,7 @@ export function createNewCareer(unlockedPerks: LegacyPerkId[] = []): CareerState
     meetOrder: 1,
     trainingTurnsLeft: firstMeet.trainingTurnsBefore,
     primaryEvent: '200-bk',
-    speed: start.speed + (hasRibbons ? 4 : 0),
+    speed: start.speed + ribbonsLevel * 2,
     endurance: start.endurance,
     underwaters: start.underwaters,
     composure: start.composure,
@@ -255,7 +268,8 @@ export function createNewCareer(unlockedPerks: LegacyPerkId[] = []): CareerState
       },
     ],
     nextLogId: 2,
-    activePerks: [...unlockedPerks],
+    activePerks: activePerkIds,
+    activePerkLevels: normalizedLevels,
     seenEventIds: [],
     activeEvent: null,
     eventsThisMeet: 0,
@@ -393,7 +407,8 @@ export function computePowerPoints(career: CareerState): number {
       BALANCE.recruiting.powerPtsPerSecFaster200;
 
   const basePts = Math.max(pts, bkPts) + (career.powerPtsBonus ?? 0);
-  const prestigeMult = career.activePerks?.includes('halligan-bloodline') ? 1.12 : 1.0;
+  const bloodlineLevel = getPerkLevel(career.activePerkLevels, career.activePerks, 'halligan-bloodline');
+  const prestigeMult = 1 + bloodlineLevel * 0.03;
   return Math.round(basePts * prestigeMult);
 }
 
@@ -467,8 +482,10 @@ export function applyTrainingTurn(
   const ev = PLAYABLE_EVENTS[next.primaryEvent];
   const mult = getTrainingMultiplier(next);
   const t = BALANCE.training;
-  const fatiguePerkMult = next.activePerks?.includes('parka-zen') ? 0.85 : 1.0;
-  const taperPerkMult = next.activePerks?.includes('dynamo-grit') ? 1.12 : 1.0;
+  const parkaLevel = getPerkLevel(next.activePerkLevels, next.activePerks, 'parka-zen');
+  const gritLevel = getPerkLevel(next.activePerkLevels, next.activePerks, 'dynamo-grit');
+  const fatiguePerkMult = 1 - parkaLevel * 0.06;
+  const taperPerkMult = 1 + gritLevel * 0.04;
 
   const addStroke = (stroke: StrokeId, amt: number) => {
     next.strokeRatings[stroke] = clamp(
@@ -768,8 +785,8 @@ export function buildRaceConfigForMeet(career: CareerState, secretBoost = false)
     fatigue: career.fatigue,
     taperBonus: career.taperBonus,
     startingStamina,
-    goldTurnBoostMult: career.activePerks?.includes('bowman-underwaters') ? 1.15 : 1.0,
-    staminaRecoveryMult: career.activePerks?.includes('uncle-tim-mindset') ? 1.12 : 1.0,
+    goldTurnBoostMult: 1 + getPerkLevel(career.activePerkLevels, career.activePerks, 'bowman-underwaters') * 0.05,
+    staminaRecoveryMult: 1 + getPerkLevel(career.activePerkLevels, career.activePerks, 'uncle-tim-mindset') * 0.04,
     startBoostMult: gearFx.startBoostMult,
     hasMirroredGoggles: gearFx.hasMirroredGoggles,
     suitVisualTier: gearFx.suitVisualTier,
@@ -807,8 +824,8 @@ export function buildDynamo400MedleyRelaySpec(career: CareerState, secretBoost =
   const theme = getActiveTheme(career);
   const leadoffProj = computeProjectedScyTime(career, '100-bk');
   const gearFx = getEquippedSuitEffects(career.equippedSuitId, career.unlockedGear);
-  const goldTurnBoostMult = career.activePerks?.includes('bowman-underwaters') ? 1.15 : 1.0;
-  const staminaRecoveryMult = career.activePerks?.includes('uncle-tim-mindset') ? 1.12 : 1.0;
+  const goldTurnBoostMult = 1 + getPerkLevel(career.activePerkLevels, career.activePerks, 'bowman-underwaters') * 0.05;
+  const staminaRecoveryMult = 1 + getPerkLevel(career.activePerkLevels, career.activePerks, 'uncle-tim-mindset') * 0.04;
   const saRivalLeadoff = Number((leadoffProj + 0.12).toFixed(2));
   return {
     id: 'dynamo-400mr',
@@ -880,8 +897,8 @@ export function buildOlympic4x100MedleyRelaySpec(career: CareerState, secretBoos
   const isTaiwan = career.nationalBranch === 'taiwan';
   const leadoffLcm = computeProjectedCourseTime(career, '100-bk', 'LCM');
   const gearFx = getEquippedSuitEffects(career.equippedSuitId, career.unlockedGear);
-  const goldTurnBoostMult = career.activePerks?.includes('bowman-underwaters') ? 1.15 : 1.0;
-  const staminaRecoveryMult = career.activePerks?.includes('uncle-tim-mindset') ? 1.12 : 1.0;
+  const goldTurnBoostMult = 1 + getPerkLevel(career.activePerkLevels, career.activePerks, 'bowman-underwaters') * 0.05;
+  const staminaRecoveryMult = 1 + getPerkLevel(career.activePerkLevels, career.activePerks, 'uncle-tim-mindset') * 0.04;
 
   // V9: Single synchronized 7-rival roster so lane walkout & final standings match 1-to-1
   const olympicRivalRoster = isTaiwan
@@ -1513,6 +1530,7 @@ export function loadCareerFromStorage(): CareerState | null {
         ...parsed,
         screen: safeScreen,
         activePerks: Array.isArray(parsed.activePerks) ? parsed.activePerks : [],
+        activePerkLevels: normalizePerkLevels(parsed.activePerkLevels, parsed.activePerks),
         seenEventIds: Array.isArray(parsed.seenEventIds) ? parsed.seenEventIds : [],
         activeEvent: safeScreen === 'hub' ? (parsed.activeEvent ?? null) : null,
         eventsThisMeet: typeof parsed.eventsThisMeet === 'number' ? parsed.eventsThisMeet : 0,
